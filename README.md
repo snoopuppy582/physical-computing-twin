@@ -2,7 +2,7 @@
 
 ## 노트북 사용 환경
 
-[작업 환경 제어판](https://snoopuppy582.github.io/physical-computing-twin/twin-control.html?view=workspace)을 열면 의자에 앉은 사람이 먼저 보인다. 카메라를 켜고 마우스를 쓰는 손을 고르면 그쪽 어깨와 팔, 손목의 움직임을 볼 수 있다. 냉각 탭에서는 MSI 온도와 가상 팬을 조절한다.
+[작업 환경 제어판](https://snoopuppy582.github.io/physical-computing-twin/twin-control.html?view=workspace)에서 **카메라 켜기**를 누르면 내 영상과 3D 사람이 함께 보인다. 손을 머리 위로 들어 두 손목까지 영상에 들어오면 모형도 양팔을 든다. **거울** 시점은 영상과 모형의 좌우를 맞춘다. 마우스 손 선택은 오른팔과 왼팔 중 어느 쪽 수치를 볼지 정한다. 양팔 추적에는 IMU 연결이나 기준 저장이 필요 없다.
 
 - **화면 기울기** — USB에 연결한 ESP32-S3와 MPU6050이 개인 EMQX로 보내는 값을 3D 노트북 화면에 반영한다. MSI에서는 온도 수집기를 실행한 뒤 보드 연결 버튼을 누른다. 다른 컴퓨터에서는 자신의 EMQX MQTT 계정으로 직접 접속한다. 화면 뒤에 센서를 붙인 다음 기준 각도를 저장하면, ±3° 안에서 2초간 유지될 때 보드 LED가 초록색으로 켜진다. 두 실습은 한 보드에서 동작한다. [부착 방향과 보드 설정](esp32/environment/README.md)
 - **눈과 손의 위치**. 화면을 고정하고 편한 위치에서 거리 기준을 저장한다. 100%는 저장할 때 영상에 보인 눈 사이 간격이다. 마우스 손의 옆 벌림은 어깨를 기준으로, 손목의 높낮이는 팔꿈치를 기준으로 계산한다. 단위는 영상에 잡힌 양 어깨 너비다. 손목이 화면 밖으로 나가면 값을 비운다. 얼굴과 손의 좌표는 브라우저 안에서 처리한다. [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Web)

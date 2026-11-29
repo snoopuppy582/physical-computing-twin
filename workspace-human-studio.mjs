@@ -256,5 +256,5 @@ export function buildStudio(THREE, scene) {
     geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
     scene.remove(room);
   }
-  return {chair, setHand, setChairOffset, dispose};
+  return {chair, lid, setHand, setChairOffset, dispose};
 }

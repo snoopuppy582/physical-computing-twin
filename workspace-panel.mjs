@@ -24,6 +24,8 @@ let humanReady = false;
 let frame = null;
 let hand = 'right';
 let view = 'three-quarter';
+let chosenView = null;
+let cameraActive = false;
 let chairType = 'model';
 let angleAPI = null;
 let displayedAngles = '';
@@ -204,7 +206,7 @@ function humanState(state, message) {
 }
 
 function reflectPose() {
-  if (humanReady) humanState(frame ? 'live' : 'ready', frame ? '웹캠 추적 중' : '기본 자세');
+  if (humanReady) humanState(frame ? 'live' : 'ready', frame ? '웹캠 추적 중' : cameraActive ? '사람 인식 대기' : '기본 자세');
   human?.setFrame(frame);
 }
 
@@ -238,13 +240,19 @@ async function selectChair(type) {
   }
 }
 
+function selectView(next) {
+  view = next;
+  $('human-model').dataset.view = next;
+  human?.setView(next);
+  for (const button of document.querySelectorAll('[data-human-view]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.humanView === next));
+  }
+}
+
 for (const button of document.querySelectorAll('[data-human-view]')) {
   button.addEventListener('click', () => {
-    view = button.dataset.humanView;
-    human?.setView(view);
-    for (const option of document.querySelectorAll('[data-human-view]')) {
-      option.setAttribute('aria-pressed', String(option === button));
-    }
+    chosenView = button.dataset.humanView;
+    selectView(chosenView);
   });
 }
 $('chair-position').addEventListener('input', moveChair);
@@ -255,7 +263,7 @@ async function mountPosture(token) {
   const current = () => token === visionGeneration && activeView === 'workspace';
   humanState('loading', '3D 모형 불러오는 중');
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=3');
+    const {mountHuman} = await import('./workspace-human.mjs?v=5');
     if (!current()) return;
     human = mountHuman($('human-model'), {
       onStatus({state, message}) {
@@ -266,7 +274,7 @@ async function mountPosture(token) {
       }
     });
     human.setHand(hand);
-    human.setView(view);
+    selectView(view);
     moveChair();
     await human.ready;
     if (!current() || !humanReady) return;
@@ -304,7 +312,7 @@ async function mountWorkspace() {
   const token = ++visionGeneration;
   mountPosture(token);
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=4');
+    const {mountVision} = await import('./workspace-vision.mjs?v=5');
     if (token !== visionGeneration || activeView !== 'workspace') return;
     visionDisposer = mountVision($('vision-panel'), {
       getAngleState: angleForCamera,
@@ -320,7 +328,11 @@ async function mountWorkspace() {
         human?.setHand(side);
       },
       onCameraChange(active) {
-        if (token === visionGeneration) write('human-camera-toggle', active ? '카메라 끄기' : '카메라 켜기');
+        if (token !== visionGeneration) return;
+        cameraActive = active;
+        if (!chosenView) selectView(active ? 'mirror' : 'three-quarter');
+        write('human-camera-toggle', active ? '카메라 끄기' : '카메라 켜기');
+        reflectPose();
       }
     });
     $('human-camera-toggle').disabled = false;
@@ -344,6 +356,8 @@ function unmountVision() {
   human = null;
   humanReady = false;
   frame = null;
+  cameraActive = false;
+  if (!chosenView) selectView('three-quarter');
 }
 
 function updateRoute() {

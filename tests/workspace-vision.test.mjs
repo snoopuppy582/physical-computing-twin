@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { angleGate, distanceState, measureArm, measurePose, stableSpan } from '../workspace-vision.mjs';
+import { angleGate, armTrackingState, distanceState, measureArm, measurePose, stableSpan } from '../workspace-vision.mjs';
 
 function person() {
   const p = (x,y) => ({x,y,visibility:1});
@@ -43,6 +43,24 @@ test('an invisible or out-of-frame wrist cannot produce a distance reading',()=>
   p[16].presence=.95;
   assert.ok(Number.isFinite(measureArm(p,'right',4/3).lateral));
   assert.equal(measureArm(p,'right',4/3).height,null);
+});
+
+test('the live overlay includes both raised arms and reports the missing joint on its own side',()=>{
+  const p = person();
+  p[13] = {x:.7,y:.24,visibility:.56};
+  p[14] = {x:.3,y:.24,visibility:.9};
+  p[15] = {x:.72,y:.04,visibility:.54};
+  p[16] = {x:.28,y:.04,visibility:.86};
+  const {points} = measurePose([p], 4/3);
+  assert.ok(points.leftWrist.y < points.leftEye.y && points.rightWrist.y < points.rightEye.y);
+  assert.equal(armTrackingState(p, 'left'), '추적 중');
+  p[16].y = -.04;
+  assert.equal(armTrackingState(p, 'right'), '손목이 화면 위로 벗어남');
+  p[16].visibility = .12;
+  assert.equal(armTrackingState(p, 'right'), '손목 확인 필요');
+  assert.equal(armTrackingState(p, 'left'), '추적 중');
+  assert.equal(measurePose([p], 4/3).points.rightWrist, undefined);
+  assert.equal(measureArm(p, 'left', 4/3).lateral, undefined);
 });
 
 test('angle gate accepts an explicit fixed screen or a matched live IMU',()=>{

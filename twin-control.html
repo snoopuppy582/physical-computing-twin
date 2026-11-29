@@ -7,8 +7,8 @@
   <meta name="description" content="노트북 온도와 화면 기울기를 확인하고, 앉은 자세와 마우스 쪽 손목을 3D로 살펴봅니다.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
-  <link rel="stylesheet" href="workspace-panel.css?v=3">
-  <link rel="stylesheet" href="workspace-vision.css?v=3">
+  <link rel="stylesheet" href="workspace-panel.css?v=5">
+  <link rel="stylesheet" href="workspace-vision.css?v=5">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
@@ -97,6 +97,7 @@
           <div class="posture-controls">
             <div class="posture-views" role="group" aria-label="3D 모형 시점">
               <button type="button" data-human-view="three-quarter" aria-pressed="true">사선</button>
+              <button type="button" data-human-view="mirror" aria-pressed="false">거울</button>
               <button type="button" data-human-view="front" aria-pressed="false">정면</button>
               <button type="button" data-human-view="side" aria-pressed="false">옆면</button>
             </div>
@@ -153,6 +154,6 @@
   <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><span>EMQX · WebSocket MQTT</span></footer>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
   <script type="module" src="cooler-control.js?v=thermal2"></script>
-  <script type="module" src="workspace-panel.mjs?v=4"></script>
+  <script type="module" src="workspace-panel.mjs?v=5"></script>
 </body>
 </html>

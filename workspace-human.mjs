@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from './vendor/three/addons/controls/OrbitControls.js';
-import { buildStudio } from './workspace-human-studio.mjs';
+import { buildStudio } from './workspace-human-studio.mjs?v=2';
+import { armDirections } from './workspace-arm-retarget.mjs';
 
 const asset = new URL('./assets/human/human.glb', import.meta.url).href;
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -14,7 +15,7 @@ const boneDirection = (joint, child) => worldPosition(child).sub(worldPosition(j
 function rotateWorld(joint, rotation) {
   const desired = rotation.clone().multiply(worldRotation(joint));
   joint.quaternion.copy(worldRotation(joint.parent).invert().multiply(desired));
-  joint.updateWorldMatrix(false, true);
+  joint.updateWorldMatrix(false, false);
 }
 
 function aim(joint, child, direction) {
@@ -59,13 +60,6 @@ function trackedPoint(frame, index) {
   return vec(world.x, -world.y, -world.z);
 }
 
-function segment(a, b) {
-  if (!a || !b) return null;
-  const delta = b.clone().sub(a);
-  const length = delta.length();
-  return length >= .05 && length <= .75 ? delta.divideScalar(length) : null;
-}
-
 function buildRig(model) {
   const bones = {};
   model.traverse(node => {
@@ -77,22 +71,25 @@ function buildRig(model) {
     }
   });
   const joints = Object.values(bones);
-  const rest = joints.map(j => j.quaternion.clone());
   const restore = rotations => joints.forEach((j, i) => j.quaternion.copy(rotations[i]));
   const capture = () => joints.map(j => j.quaternion.clone());
   const pelvis = worldPosition(bones.Hips);
   model.position.sub(pelvis).add(vec(0, .563, -.015));
   model.updateWorldMatrix(true, true);
+  const shoulderBreadth = worldPosition(bones.LeftArm).distanceTo(worldPosition(bones.RightArm));
+
+  const armLengths = sides.map(side => {
+    const sign = side === 'Left' ? 1 : -1;
+    aim(bones[side+'UpLeg'], bones[side+'Leg'], vec(sign*.10, -.015, 1));
+    aim(bones[side+'Leg'], bones[side+'Foot'], vec(sign*.04, -1, -.04));
+    aim(bones[side+'Foot'], bones[side+'ToeBase'], vec(sign*.06, -.47, 1));
+    const elbow = worldPosition(bones[side+'ForeArm']);
+    return [worldPosition(bones[side+'Arm']).distanceTo(elbow), worldPosition(bones[side+'Hand']).distanceTo(elbow)];
+  });
+  const seatedRest = capture();
 
   function seatedPose(hand, frame) {
-    restore(rest);
-    model.updateWorldMatrix(true, true);
-    for (const side of sides) {
-      const sign = side === 'Left' ? 1 : -1;
-      aim(bones[side+'UpLeg'], bones[side+'Leg'], vec(sign*.10, -.015, 1));
-      aim(bones[side+'Leg'], bones[side+'Foot'], vec(sign*.04, -1, -.04));
-      aim(bones[side+'Foot'], bones[side+'ToeBase'], vec(sign*.06, -.47, 1));
-    }
+    restore(seatedRest);
     const shoulderLeft = trackedPoint(frame, 11), shoulderRight = trackedPoint(frame, 12);
     const hipLeft = trackedPoint(frame, 23), hipRight = trackedPoint(frame, 24);
     const earLeft = trackedPoint(frame, 7), earRight = trackedPoint(frame, 8);
@@ -122,28 +119,21 @@ function buildRig(model) {
       const sign = side === 'Left' ? 1 : -1;
       const mousing = side.toLowerCase() === hand;
       const sideIndex = side === 'Left' ? 0 : 1;
-      const shoulder = sideIndex === 0 ? shoulderLeft : shoulderRight;
-      const elbow = trackedPoint(frame, 13 + sideIndex);
-      const wrist = trackedPoint(frame, 15 + sideIndex);
-      const upper = segment(shoulder, elbow);
-      const forearm = segment(elbow, wrist);
+      const {upper, forearm, hand: palm} = armDirections(frame, sideIndex, ...armLengths[sideIndex], shoulderBreadth);
       aim(bones[side+'Arm'], bones[side+'ForeArm'], upper || vec(sign*.13,-.92,mousing ? .20 : .36));
-      aim(bones[side+'ForeArm'], bones[side+'Hand'], (upper && forearm) || vec(sign*(mousing ? .15 : -.36),.12,.98));
-      const indexTip = trackedPoint(frame, 19 + sideIndex);
-      const littleTip = trackedPoint(frame, 17 + sideIndex);
-      const fingertips = indexTip && littleTip ? indexTip.add(littleTip).multiplyScalar(.5) : null;
-      const measuredHand = upper && forearm && segment(wrist, fingertips);
-      orientHand(bones, side, measuredHand || (forearm && upper ? forearm : vec(sign*(mousing ? -.02 : -.16),-.10,1)));
+      aim(bones[side+'ForeArm'], bones[side+'Hand'], forearm || vec(sign*(mousing ? .15 : -.36),.12,.98));
+      orientHand(bones, side, palm || forearm || vec(sign*(mousing ? -.02 : -.16),-.10,1));
     }
     return capture();
   }
-  return { joints, seatedPose, restore, capture };
+  return { joints, seatedPose, capture };
 }
 
 const viewOffsets = {
   'three-quarter': [-2.55, .96, 1.50],
   side: [-3, .20, .03],
-  front: [-.22, .78, 3.1]
+  front: [-.22, .78, 3.1],
+  mirror: [0, 0, 3.1]
 };
 
 function disposeResources(scene) {
@@ -207,24 +197,17 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
   let scannedChair, scanLoad, requestedChair = 'model';
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .05, 35);
   const controls = new OrbitControls(camera, canvas);
-  controls.target.set(0, .69, .22);
+  controls.target.set(0, .84, .22);
   controls.enablePan = false;
   controls.minZoom = .7;
   controls.maxZoom = 2.7;
-  controls.maxPolarAngle = Math.PI*.49;
+  controls.maxPolarAngle = Math.PI*.5;
   controls.minPolarAngle = Math.PI*.10;
-  let disposed = false, raf = 0, rig = null, tween = null, activeFrame = null, hand = 'right';
-  function render(at) {
+  let disposed = false, raf = 0, rig = null, lastPoseTime = null, activeFrame = null, hand = 'right';
+  function render() {
     raf = 0;
     if (disposed || !container.clientWidth || !container.clientHeight) return;
-    if (tween && rig) {
-      const portion = clamp((at-tween.time)/165, 0, 1);
-      const f = portion*(2-portion);
-      rig.joints.forEach((joint,i) => joint.quaternion.slerpQuaternions(tween.from[i],tween.to[i],f));
-      if (portion >= 1) tween = null;
-    }
     renderer.render(scene,camera);
-    if (tween) invalidate();
   }
   function invalidate() {
     if (!disposed && !raf) raf = requestAnimationFrame(render);
@@ -233,7 +216,7 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h) return;
     const aspect = w/h;
-    const halfH = Math.max(.87, .94/aspect);
+    const halfH = Math.max(.98, .94/aspect);
     camera.left = -aspect*halfH;
     camera.right = aspect*halfH;
     camera.top = halfH; camera.bottom = -halfH;
@@ -243,9 +226,12 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
   }
   function setView(name='three-quarter') {
     const orientation = viewOffsets[name] || viewOffsets['three-quarter'];
+    // The camera mirror looks through the laptop lid toward the typist.
+    studio.lid.visible = name !== 'mirror';
     camera.position.set(...orientation).add(controls.target);
     camera.zoom = 1;
     camera.updateProjectionMatrix();
+    controls.enableRotate = name !== 'mirror';
     controls.update();
     invalidate();
   }
@@ -253,10 +239,14 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     if (!rig) return;
     const from = rig.capture();
     const to = rig.seatedPose(hand, activeFrame);
-    if (!immediate) {
-      rig.restore(from);
-      tween = {from,to,time:performance.now()};
-    } else tween = null;
+    const now = performance.now();
+    if (!immediate && activeFrame && lastPoseTime !== null) {
+      // Update on receipt, even when inference leaves no animation frame
+      // between two samples. A 40 ms time constant suppresses small jitters.
+      const weight = 1 - Math.exp(-(now-lastPoseTime)/40);
+      rig.joints.forEach((joint,i) => joint.quaternion.slerpQuaternions(from[i],to[i],weight));
+    }
+    lastPoseTime = activeFrame ? now : null;
     invalidate();
   }
   async function setChairType(type) {
