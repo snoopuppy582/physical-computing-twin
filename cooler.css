@@ -7,3 +7,32 @@
 @media(prefers-reduced-motion:reduce){.duty-track i{transition:none}}
 .loading>div{width:min(320px,90%);display:flex;flex-direction:column;align-items:stretch;gap:16px}.loading strong{font-size:14px;font-weight:500;color:var(--ink)}.loading p{font-size:11px;line-height:1.7}.loading progress{display:block;width:100%;height:6px;accent-color:var(--accent)}.loading button{border:0;margin:4px auto 0;min-width:140px}.loading [hidden]{display:none}.stage-label{background:#f6faf2e8;padding:8px 10px;border-radius:5px;backdrop-filter:blur(5px)}.stage-footer>span{background:#f6faf2e6;padding:6px 8px;border-radius:4px;color:#4b6057}.stage-footer>.text-button{background:#f6faf2e6;padding:6px 8px;border-radius:4px;flex-shrink:0}.view-buttons button:disabled{opacity:.45}.stage[data-view=structure] .stage-footer>span{background:transparent}
 .fan-marker{position:absolute;z-index:1;transform:translate(-50%,calc(-100% - 24px));pointer-events:none;background:#e8f6ede8;color:#214e41;font-size:10px;font-weight:600;white-space:nowrap;padding:6px 9px;border:1px solid #76a28e;border-radius:4px;box-shadow:0 2px 9px #162d2420}.fan-marker:after{content:'';position:absolute;left:50%;top:100%;height:24px;width:1px;background:#8cc9a9}.fan-marker:before{content:'';position:absolute;left:calc(50% - 3px);top:calc(100% + 21px);width:6px;height:6px;background:#b3e8c9;border:1px solid #426d55;border-radius:50%}.fan-marker[hidden]{display:none}
+
+.thermal-layout { max-width: 1060px; }
+.thermal-layout .control-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+.thermal-layout .control-heading .badge { margin: 0; }
+.thermal-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 20px; align-items: start; }
+.thermal-card { padding: 30px 35px; }
+.sensor-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 27px 0 10px; }
+.sensor-pair dt { color: var(--muted); font: 600 13px system-ui,sans-serif; }
+.sensor-pair dd { margin: 4px 0; font: 600 clamp(32px,5vw,50px)/1.2 system-ui,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -.045em; }
+.sensor-pair small { margin-left: 4px; font-size: 16px; color: var(--accent); letter-spacing: 0; }
+.thermal-note { font-size: 12px; color: var(--muted); line-height: 1.75; word-break: keep-all; }
+.threshold-setting { margin: 26px 0 12px; padding-top: 22px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.threshold-setting label { font-size: 14px; font-weight: 600; }
+.threshold-setting output { font: 600 22px system-ui; font-variant-numeric: tabular-nums; }
+.threshold-setting span { font-size: 12px; color: var(--accent); }
+.thermal-card .range-labels { margin-bottom: 12px; }
+.control-mode { display: flex; gap: 4px; padding: 4px; background: #f2f5f1; border: 1px solid var(--line); border-radius: 8px; margin: 18px 0 0; }
+.control-mode label { flex: 1; padding: 7px 5px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; line-height: 1.5; border-radius: 5px; cursor: pointer; }
+.control-mode label:has(:checked) { background: var(--paper); color: var(--accent); box-shadow: 0 1px 4px #253b3218; font-weight: 600; }
+.control-mode input { accent-color: var(--accent); margin: 0; }
+@media (max-width: 760px) {
+  .thermal-layout { max-width: 620px; }
+  .thermal-grid { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .thermal-card { padding: 23px 20px; }
+}
+
+.sensor-connect { margin: 13px 0 6px; padding: 8px 12px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); background: var(--paper); font-size: 12px; font-weight: 600; }
+.sensor-connect:hover:not(:disabled) { background: var(--mint); }
+#sensor-access-note { font-size: 10px; }
