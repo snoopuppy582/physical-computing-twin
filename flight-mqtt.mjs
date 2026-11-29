@@ -1,20 +1,47 @@
-import {BROKERS,topics,makeReceiver,quaternionFields,PROTOCOL_VERSION} from './flight-core.mjs?v=1011-q2';
+import {BROKERS,topics,makeReceiver,quaternionFields,PROTOCOL_VERSION,sessionFromHash} from './flight-core.mjs?v=1011-q2';
+
+export function cloudHostname(value){
+  const host=String(value||'').trim().toLowerCase();
+  return host.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+emqxsl\.com$/.test(host)?host:null;
+}
+
+export function viewerSession(hash){
+  const session=sessionFromHash(hash);
+  const params=new URLSearchParams(hash.replace(/^#/,''));
+  if(params.get('broker')==='cloud'){
+    return {room:session.room||'202611300001',broker:'cloud',host:cloudHostname(params.get('host'))};
+  }
+  return session;
+}
 
 // Every pose crosses an actual WebSocket MQTT broker; no browser-local bus.
-export function connectFlight({room,broker='emqx',role,onState=()=>{},onPose=()=>{},onLatency=()=>{},mqttLib=globalThis.mqtt}) {
+export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPose=()=>{},onLatency=()=>{},mqttLib=globalThis.mqtt}) {
   if(!mqttLib?.connect)throw new Error('MQTT를 불러오지 못했습니다. 새로고침해 주세요.');
   const channel=topics(room),receiver=makeReceiver(),device=`${role}-${crypto.randomUUID().slice(0,18)}`;
-  let ready=false,ended=false,seq=0,pingTimer=null;const probes=new Map();
-  const client=mqttLib.connect(BROKERS[broker].url,{clientId:`flight-${device}`,clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:9000,queueQoSZero:false,resubscribe:false});
+  const ownCloud=broker==='cloud';
+  const options={clientId:`flight-${device}`,clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:9000,queueQoSZero:false,resubscribe:false};
+  let url=BROKERS[broker]?.url;
+  if(ownCloud){
+    const host=cloudHostname(cloud?.host);
+    if(!host)
+      throw new Error('배포 주소의 호스트 이름만 입력해 주세요 (…emqxsl.com).');
+    if(role!=='viewer'||!cloud.username?.trim()||!cloud.password)throw new Error('MQTT 사용자 이름과 비밀번호를 입력해 주세요.');
+    url=`wss://${host}:8084/mqtt`;
+    options.username=cloud.username.trim();options.password=cloud.password;
+  }
+  let ready=false,ended=false,denied=false,seq=0,pingTimer=null;const probes=new Map();
+  const client=mqttLib.connect(url,options);
   function state(value){ready=value==='connected';if(!ended)onState(value);}
   function clearProbes(){clearInterval(pingTimer);pingTimer=null;probes.clear();onLatency(null);}
+  function deny(){denied=true;clearProbes();state('denied');client.end(true);}
   client.on('connect',()=>{
-    if(ended)return;state('subscribing');
-    client.subscribe(role==='viewer'?[channel.pose,channel.pong]:[channel.ping],{qos:0},(err,granted)=>{
+    if(ended||denied)return;state('subscribing');
+    const wanted=ownCloud?[channel.pose]:role==='viewer'?[channel.pose,channel.pong]:[channel.ping];
+    client.subscribe(wanted,{qos:0},(err,granted)=>{
       if(ended||!client.connected)return;
-      if(err||!granted?.length||granted.some(g=>g.qos===128)){state('error');return;}
+      if(err||!granted?.length||granted.some(g=>g.qos>=128)){if(ownCloud)deny();else state('error');return;}
       state('connected');clearProbes();
-      if(role==='viewer')pingTimer=setInterval(()=>{
+      if(role==='viewer'&&!ownCloud)pingTimer=setInterval(()=>{
         if(!ready||!client.connected)return;
         const id=crypto.randomUUID();probes.set(id,performance.now());
         for(const [k,t] of probes)if(performance.now()-t>5000)probes.delete(k);
@@ -25,16 +52,19 @@ export function connectFlight({room,broker='emqx',role,onState=()=>{},onPose=()=
   client.on('message',(topic,bytes,packet)=>{
     if(ended||!ready||packet?.retain)return;
     const raw=bytes.toString();if(raw.length>1600)return;
-    if(role==='viewer'&&topic===channel.pose){const pose=receiver.accept(raw);if(pose)onPose(pose);}
-    else if(topic===(role==='viewer'?channel.pong:channel.ping)){
+    if(role==='viewer'&&topic===channel.pose){const pose=receiver.accept(raw);if(pose&&(!ownCloud||pose.source==='sensor'))onPose(pose);}
+    else if(!ownCloud&&topic===(role==='viewer'?channel.pong:channel.ping)){
       let d;try{d=JSON.parse(raw);}catch{return;}
       if(typeof d?.id!=='string'||!/^[a-f0-9-]{36}$/.test(d.id))return;
       if(role==='sender')client.publish(channel.pong,JSON.stringify({id:d.id}),{qos:0,retain:false});
       else if(probes.has(d.id)){onLatency(Math.round(performance.now()-probes.get(d.id)));probes.delete(d.id);}
     }
   });
-  for(const event of ['offline','close','reconnect'])client.on(event,()=>{clearProbes();state('reconnecting');});
-  client.on('error',()=>state('error'));onState('connecting');
+  for(const event of ['offline','close','reconnect'])client.on(event,()=>{if(!ended&&!denied){clearProbes();state('reconnecting');}});
+  client.on('error',error=>{
+    if(ended||denied)return;
+    if(ownCloud&&[4,5,134,135].includes(error?.code))deny();else state('error');
+  });onState('connecting');
   return {
     get ready(){return ready&&client.connected&&!ended;},get topic(){return channel.pose;},
     send(quaternion,source='sensor'){
