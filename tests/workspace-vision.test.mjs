@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { angleGate, distanceState, measurePose, stableSpan } from '../workspace-vision.mjs';
+import { angleGate, distanceState, measureArm, measurePose, stableSpan } from '../workspace-vision.mjs';
 
 function person() {
   const p = (x,y) => ({x,y,visibility:1});
@@ -19,6 +19,30 @@ test('only one frontal face supplies a distance comparison',()=>{
   assert.equal(measurePose([p],4/3).span,undefined);
   p[0].x=.5; p[5].visibility=.35;
   assert.equal(measurePose([p],4/3).span,undefined);
+});
+
+test('mouse wrist follows anatomical hand across a mirrored and non-square frame',()=>{
+  const p=person();
+  const joint=(x,y)=>({x,y,visibility:.96,presence:.95});
+  p[13]=joint(.66,.7); p[15]=joint(.8,.64);
+  p[14]=joint(.34,.65); p[16]=joint(.38,.71);
+  const left=measureArm(p,'left',2), right=measureArm(p,'right',2);
+  assert.ok(Math.abs(left.lateral-.5)<1e-9);
+  assert.ok(Math.abs(left.height-.1)<1e-9);
+  assert.ok(right.lateral<0 && right.height<0);
+  const mirrored=p.map(point=>({...point,x:1-point.x}));
+  assert.ok(Math.abs(measureArm(mirrored,'right',2).lateral-right.lateral)<1e-9);
+});
+
+test('an invisible or out-of-frame wrist cannot produce a distance reading',()=>{
+  const p=person();
+  p[16]={x:.21,y:1.04,visibility:1};
+  assert.equal(measureArm(p,'right',4/3).lateral,undefined);
+  p[16]={x:.21,y:.8,visibility:.99,presence:.25};
+  assert.equal(measureArm(p,'right',4/3).lateral,undefined);
+  p[16].presence=.95;
+  assert.ok(Number.isFinite(measureArm(p,'right',4/3).lateral));
+  assert.equal(measureArm(p,'right',4/3).height,null);
 });
 
 test('angle gate accepts an explicit fixed screen or a matched live IMU',()=>{

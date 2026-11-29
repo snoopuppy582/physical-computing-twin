@@ -19,6 +19,12 @@ let model = null;
 let initializeModel = null;
 let visionDisposer = null;
 let visionGeneration = 0;
+let human = null;
+let humanReady = false;
+let frame = null;
+let hand = 'right';
+let view = 'three-quarter';
+let chairType = 'model';
 let angleAPI = null;
 let displayedAngles = '';
 
@@ -192,6 +198,89 @@ $('angle-cloud-form').addEventListener('submit', event => {
 $('angle-save').addEventListener('click', () => boardCommand('saveReference'));
 $('angle-resume').addEventListener('click', () => boardCommand('resumeReference'));
 
+function humanState(state, message) {
+  $('human-status').dataset.state = state;
+  write('human-status', message);
+}
+
+function reflectPose() {
+  if (humanReady) humanState(frame ? 'live' : 'ready', frame ? '웹캠 추적 중' : '기본 자세');
+  human?.setFrame(frame);
+}
+
+function moveChair() {
+  const slider = $('chair-position');
+  const value = Number(slider.value);
+  slider.setAttribute('aria-valuetext', value === 0 ? '가운데' : (value > 0 ? '뒤로 ' : '앞으로 ') + Math.abs(value) + '단계');
+  human?.setChairOffset({x: 0, z: -value / 100});
+}
+
+async function selectChair(type) {
+  const scene = human;
+  if (!scene || !humanReady) return;
+  const control = $('chair-type');
+  const message = $('chair-message');
+  control.disabled = true;
+  message.hidden = type !== 'scan';
+  message.textContent = type === 'scan' ? '의자 스캔을 불러오는 중입니다.' : '';
+  try {
+    if (!await scene.setChairType(type)) throw new Error('Chair unavailable');
+    if (scene !== human) return;
+    chairType = type;
+    message.hidden = true;
+  } catch {
+    if (scene !== human) return;
+    control.value = chairType;
+    message.textContent = '의자 스캔을 열지 못했습니다. 다시 선택해 주세요.';
+    message.hidden = false;
+  } finally {
+    if (scene === human) control.disabled = false;
+  }
+}
+
+for (const button of document.querySelectorAll('[data-human-view]')) {
+  button.addEventListener('click', () => {
+    view = button.dataset.humanView;
+    human?.setView(view);
+    for (const option of document.querySelectorAll('[data-human-view]')) {
+      option.setAttribute('aria-pressed', String(option === button));
+    }
+  });
+}
+$('chair-position').addEventListener('input', moveChair);
+$('chair-type').addEventListener('change', event => selectChair(event.target.value));
+$('human-camera-toggle').addEventListener('click', () => visionDisposer?.toggleCamera());
+
+async function mountPosture(token) {
+  const current = () => token === visionGeneration && activeView === 'workspace';
+  humanState('loading', '3D 모형 불러오는 중');
+  try {
+    const {mountHuman} = await import('./workspace-human.mjs?v=3');
+    if (!current()) return;
+    human = mountHuman($('human-model'), {
+      onStatus({state, message}) {
+        if (!current()) return;
+        humanReady = state === 'ready';
+        if (humanReady) reflectPose();
+        if (state === 'error') humanState('error', message || '3D 모형을 열지 못했습니다');
+      }
+    });
+    human.setHand(hand);
+    human.setView(view);
+    moveChair();
+    await human.ready;
+    if (!current() || !humanReady) return;
+    $('chair-type').disabled = false;
+    if (chairType === 'scan') {
+      chairType = 'model';
+      $('chair-type').value = 'scan';
+      selectChair('scan');
+    }
+  } catch {
+    if (current()) humanState('error', '3D 모형을 열지 못했습니다');
+  }
+}
+
 async function mountWorkspace() {
   if (!initializeModel) {
     initializeModel = import('./workspace-model.mjs').then(({mountScreenModel}) => {
@@ -213,10 +302,28 @@ async function mountWorkspace() {
   }).catch(() => {});
 
   const token = ++visionGeneration;
+  mountPosture(token);
   try {
-    const {mountVision} = await import('./workspace-vision.mjs');
+    const {mountVision} = await import('./workspace-vision.mjs?v=3');
     if (token !== visionGeneration || activeView !== 'workspace') return;
-    visionDisposer = mountVision($('vision-panel'), {getAngleState: angleForCamera});
+    visionDisposer = mountVision($('vision-panel'), {
+      getAngleState: angleForCamera,
+      initialHand: hand,
+      onPose(next) {
+        if (token !== visionGeneration) return;
+        frame = next;
+        reflectPose();
+      },
+      onHandChange(side) {
+        if (token !== visionGeneration) return;
+        hand = side;
+        human?.setHand(side);
+      },
+      onCameraChange(active) {
+        if (token === visionGeneration) write('human-camera-toggle', active ? '카메라 끄기' : '카메라 켜기');
+      }
+    });
+    $('human-camera-toggle').disabled = false;
   } catch {
     if (token !== visionGeneration) return;
     $('vision-panel').textContent = '작업 거리 화면을 불러오지 못했습니다. 페이지를 새로고침하세요.';
@@ -228,6 +335,15 @@ function unmountVision() {
   visionDisposer?.();
   visionDisposer = null;
   $('vision-panel').replaceChildren();
+  $('human-camera-toggle').disabled = true;
+  $('chair-type').disabled = true;
+  $('chair-type').value = chairType;
+  $('chair-message').hidden = true;
+  write('human-camera-toggle', '카메라 켜기');
+  human?.dispose();
+  human = null;
+  humanReady = false;
+  frame = null;
 }
 
 function updateRoute() {

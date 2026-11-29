@@ -2,10 +2,11 @@
 
 ## 노트북 사용 환경
 
-[작업 환경 제어판](https://snoopuppy582.github.io/physical-computing-twin/twin-control.html?view=workspace)에서 화면 기울기와 작업 거리를 확인한다. 냉각 탭에서는 MSI 온도와 가상 팬을 조절한다.
+[작업 환경 제어판](https://snoopuppy582.github.io/physical-computing-twin/twin-control.html?view=workspace)을 열면 의자에 앉은 사람이 먼저 보인다. 카메라를 켜고 마우스를 쓰는 손을 고르면 그쪽 어깨와 팔, 손목의 움직임을 볼 수 있다. 냉각 탭에서는 MSI 온도와 가상 팬을 조절한다.
 
 - **화면 기울기** — USB에 연결한 ESP32-S3와 MPU6050이 개인 EMQX로 보내는 값을 3D 노트북 화면에 반영한다. MSI에서는 온도 수집기를 실행한 뒤 보드 연결 버튼을 누른다. 다른 컴퓨터에서는 자신의 EMQX MQTT 계정으로 직접 접속한다. 화면 뒤에 센서를 붙인 다음 기준 각도를 저장하면, ±3° 안에서 2초간 유지될 때 보드 LED가 초록색으로 켜진다. 두 실습은 한 보드에서 동작한다. [부착 방향과 보드 설정](esp32/environment/README.md)
-- **작업 거리** — 카메라를 켜고 편한 위치에서 기준을 저장한다. 각도 센서 없이 시험할 때는 화면을 움직이지 않는 고정 화면 모드를 선택한다. [MediaPipe Pose Landmarker](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/js)가 추정한 눈 사이 간격과 코·귀·어깨 윤곽을 현재 브라우저에서만 비교한다. 영상은 전송하지 않는다. 100%는 저장한 눈 사이 간격이고, 표시하는 변화율은 실제 거리(cm)나 경추 각도와 다르다.
+- **눈과 손의 위치**. 화면을 고정하고 편한 위치에서 거리 기준을 저장한다. 100%는 저장할 때 영상에 보인 눈 사이 간격이다. 마우스 손의 옆 벌림은 어깨를 기준으로, 손목의 높낮이는 팔꿈치를 기준으로 계산한다. 단위는 영상에 잡힌 양 어깨 너비다. 손목이 화면 밖으로 나가면 값을 비운다. 얼굴과 손의 좌표는 브라우저 안에서 처리한다. [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Web)
+- **앉은 자세 보기**. 카메라를 켜기 전에는 기본 자세가 보인다. 카메라에 보이는 상체는 3D 인체 모형에 반영하고, 가려진 다리는 앉은 기본 자세로 그린다. **실제 의자 스캔**을 고르면 내 방에서 촬영한 의자가 나타난다. 슬라이더를 움직이면 사람이 의자와 함께 움직인다. [인체 모델 출처와 라이선스](assets/human/README.md)
 
 ## 중간 발표 · 냉각 거치대
 

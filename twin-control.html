@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>노트북 사용 환경 통합 관리 시스템</title>
-  <meta name="description" content="노트북의 온도와 냉각팬, 화면 기울기와 작업 거리를 확인합니다.">
+  <meta name="description" content="노트북 온도와 화면 기울기를 확인하고, 앉은 자세와 마우스 쪽 손목을 3D로 살펴봅니다.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
-  <link rel="stylesheet" href="workspace-panel.css">
-  <link rel="stylesheet" href="workspace-vision.css">
+  <link rel="stylesheet" href="workspace-panel.css?v=3">
+  <link rel="stylesheet" href="workspace-vision.css?v=3">
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
 <body>
@@ -85,6 +86,34 @@
     </section>
     </div>
     <div id="workspace-panel" hidden>
+      <section class="posture-card" aria-labelledby="posture-title">
+        <div class="posture-stage">
+          <header class="posture-header">
+            <h2 id="posture-title">앉은 자세</h2>
+            <span id="human-status" data-state="loading" role="status">3D 모형 불러오는 중</span>
+            <button id="human-camera-toggle" class="posture-mobile-camera" type="button" disabled>카메라 켜기</button>
+          </header>
+          <div id="human-model" class="human-model" aria-label="의자에 앉은 사람의 3D 모형"></div>
+          <div class="posture-controls">
+            <div class="posture-views" role="group" aria-label="3D 모형 시점">
+              <button type="button" data-human-view="three-quarter" aria-pressed="true">사선</button>
+              <button type="button" data-human-view="front" aria-pressed="false">정면</button>
+              <button type="button" data-human-view="side" aria-pressed="false">옆면</button>
+            </div>
+            <select id="chair-type" aria-label="의자 종류" disabled>
+              <option value="model">모델 의자</option>
+              <option value="scan">실제 의자 스캔</option>
+            </select>
+            <label class="chair-position" for="chair-position">
+              <span>의자 수동 배치</span>
+              <input id="chair-position" type="range" min="-18" max="18" value="0" step="1" aria-valuetext="가운데">
+            </label>
+          </div>
+          <p class="chair-message" id="chair-message" role="status" hidden></p>
+          <p class="posture-note">카메라에 보이는 상체만 따라 움직입니다. 다리는 기본 착석 자세입니다.</p>
+        </div>
+        <div id="vision-panel" class="workspace-vision-slot" aria-label="웹캠과 마우스 손"></div>
+      </section>
       <section class="angle-card" aria-labelledby="angle-title">
         <div class="angle-main">
           <div class="angle-header">
@@ -119,12 +148,11 @@
           </details>
         </div>
       </section>
-      <section id="vision-panel" class="workspace-vision-slot" aria-label="작업 거리"></section>
     </div>
   </main>
   <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><span>EMQX · WebSocket MQTT</span></footer>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
   <script type="module" src="cooler-control.js?v=thermal2"></script>
-  <script type="module" src="workspace-panel.mjs?v=2"></script>
+  <script type="module" src="workspace-panel.mjs?v=3"></script>
 </body>
 </html>

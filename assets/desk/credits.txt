@@ -1,5 +1,6 @@
 Desk scan: captured and provided by the project author.
 Public derivative: cropped, screen-region Gaussians removed, SPZ v3 compressed.
+Chair asset (chair.spz): the office chair in front of the author's laptop, isolated from the same screen-redacted desk capture. It contains 31,545 source Gaussians with their original measured colors and positions relative to the chair base. Unseen surfaces are not reconstructed.
 Conversion: @adobe/spz 0.2.3, https://www.npmjs.com/package/@adobe/spz
 Source: https://github.com/nianticlabs/spz
 Tool license: MIT (Niantic Labs 2024); full license is retained with the private build tools.
