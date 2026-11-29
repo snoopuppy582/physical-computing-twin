@@ -1,4 +1,4 @@
-"""ESP32-S3 + MPU6050 -> EMQX Cloud -> flight.html (MicroPython)."""
+"""ESP32-S3: publish IMU tilt and receive flight.html's RGB commands."""
 
 import json
 import math
@@ -10,6 +10,8 @@ CONFIG_PATH = "/flight_config.json"
 CA_PATH = "/emqx-ca.der"
 DEFAULT_ROOM = "202611300001"
 PERIOD_MS = 200
+RGB_LIMIT = 32
+MAX_ROLL = 60
 
 
 def dot(a, b):
@@ -139,13 +141,86 @@ def sync_clock():
         raise OSError("clock not set; TLS certificate dates cannot be verified")
 
 
+def parse_led_command(raw):
+    if len(raw) > 256:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or type(data.get("v")) is not int or data["v"] != 1:
+        return None
+    command_id, roll = data.get("id"), data.get("roll")
+    if not isinstance(command_id, str) or not 1 <= len(command_id) <= 64:
+        return None
+    if any(c not in "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-" for c in command_id):
+        return None
+    if type(roll) is not int or not -MAX_ROLL <= roll <= MAX_ROLL:
+        return None
+    return command_id, roll
+
+
+def roll_to_rgb(roll):
+    edge = (RGB_LIMIT * abs(roll) + MAX_ROLL // 2) // MAX_ROLL
+    return (edge if roll > 0 else 0, RGB_LIMIT - edge, edge if roll < 0 else 0)
+
+
+class FlightLED:
+    def __init__(self, pin, pixel, command_topic):
+        self.pin = pin
+        self.pixel = pixel
+        self.topic = command_topic
+        self.status_topic = command_topic + b"/status"
+        self.message = None
+
+    def receive(self, topic, raw):
+        # umqtt supplies the MQTT retain flag in check_msg()'s return value.
+        if topic == self.topic and len(raw) <= 256:
+            self.message = raw
+
+    def poll(self, client):
+        self.message = None
+        opcode = client.check_msg()
+        if self.message is None or opcode is None or opcode & 1:
+            return
+        command = parse_led_command(self.message)
+        if command is None:
+            return
+        command_id, roll = command
+        rgb = roll_to_rgb(roll)
+        try:
+            self.pixel[0] = rgb
+            self.pixel.write()
+        except (ValueError, OSError) as error:
+            print("RGB output:", error)
+            return
+        ack = {"v": 1, "id": command_id, "roll": roll, "rgb": rgb, "pin": self.pin}
+        client.publish(self.status_topic, json.dumps(ack).encode(), qos=0, retain=False)
+
+
+def setup_led(cfg, topic):
+    # Choose the board's documented data pin during USB setup. The generic
+    # ESP32-S3 firmware alone cannot identify which PCB revision is attached.
+    pin = cfg.get("rgb_pin")
+    if type(pin) is not int or pin not in (21, 38, 48):
+        print("RGB disabled: set rgb_pin for this board in /flight_config.json")
+        return None
+    try:
+        from machine import Pin
+        from neopixel import NeoPixel
+        return FlightLED(pin, NeoPixel(Pin(pin, Pin.OUT), 1), topic)
+    except (ImportError, ValueError, OSError) as error:
+        print("RGB setup:", error)
+        return None
+
+
 def run():
     import binascii
     import machine
     import network
     import os
     import ssl
-    from umqtt.simple import MQTTClient
+    from umqtt.simple import MQTTClient, MQTTException
 
     try:
         cfg = load_config()
@@ -161,7 +236,9 @@ def run():
     wlan = network.WLAN(sta)
     client_id = b"esp32-" + binascii.hexlify(machine.unique_id())
     device = (client_id + b"-" + binascii.hexlify(os.urandom(4))).decode()
-    topic = ("khu/pcomp/flight-" + cfg["room"] + "/v2/pose").encode()
+    base = ("khu/pcomp/flight-" + cfg["room"] + "/v2").encode()
+    topic = base + b"/pose"
+    led = setup_led(cfg, base + b"/led")
     # ESP32 ports have used both the year 2000 and Unix epochs.
     epoch = 946684800 if time.gmtime(0)[0] == 2000 else 0
     seq = 0
@@ -185,11 +262,28 @@ def run():
                                 keepalive=30, ssl=tls)
             client.connect(timeout=10)
             print("MQTT connected:", topic.decode())
+            led_subscribed = False
+            if led is not None:
+                client.set_callback(led.receive)
+                try:
+                    client.subscribe(led.topic, qos=0)
+                    led_subscribed = True
+                    print("RGB subscribed:", led.topic.decode(), "GPIO", led.pin)
+                except MQTTException as error:
+                    print("RGB subscribe:", error)
             stage = "IMU or publish"
             last_send = time.ticks_ms()
+            next_pose = last_send
             while wlan.isconnected():
-                q = tilt.update(read_accel(bus, address))
+                if led_subscribed:
+                    led.poll(client)
                 now = time.ticks_ms()
+                remaining = time.ticks_diff(next_pose, now)
+                if remaining > 0:
+                    time.sleep_ms(min(20, remaining) if led_subscribed else remaining)
+                    continue
+                next_pose = time.ticks_add(now, PERIOD_MS)
+                q = tilt.update(read_accel(bus, address))
                 if q is not None:
                     payload = {"v": 2, "source": "sensor", "device": device, "seq": seq,
                                "t": time.time_ns() // 1000000 + epoch * 1000,
@@ -201,7 +295,6 @@ def run():
                 elif time.ticks_diff(now, last_send) > 15000:
                     client.ping()
                     last_send = now
-                time.sleep_ms(PERIOD_MS)
             raise OSError("Wi-Fi disconnected")
         except Exception as error:
             print(stage, ":", error, "; retry in", backoff, "s")

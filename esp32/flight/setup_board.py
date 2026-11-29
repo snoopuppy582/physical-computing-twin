@@ -1,4 +1,4 @@
-"""Provision the flight publisher through USB. Run in an interactive terminal."""
+"""Provision the ESP32 flight twin through USB. Run in an interactive terminal."""
 
 import argparse
 from datetime import datetime, timezone
@@ -13,6 +13,7 @@ import time
 
 
 DEFAULT_ROOM = "202611300001"
+RGB_PINS = (21, 38, 48)
 HOST_PATTERN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+emqxsl\.com")
 
 
@@ -71,6 +72,8 @@ def read_settings(args):
         raise ValueError("Wi-Fi 이름과 MQTT 사용자 이름, 비밀번호를 입력하세요.")
     config = dict(wifi_ssid=ssid, wifi_password=wifi_password, mqtt_host=host,
                   mqtt_username=mqtt_username, mqtt_password=mqtt_password, room=args.room)
+    if args.rgb_pin is not None:
+        config["rgb_pin"] = args.rgb_pin
     return json.dumps(config, ensure_ascii=False).encode(), ca
 
 
@@ -94,6 +97,21 @@ except OSError as error:
     board.exec("staged_name=%r\ntarget_name=%r\n" % (temporary, target) + file_switch)
 
 
+def preserve_rgb_pin(config, previous):
+    updated = json.loads(config)
+    if "rgb_pin" in updated:
+        return config
+    try:
+        old = json.loads(previous)
+    except (ValueError, UnicodeError):
+        return config
+    pin = old.get("rgb_pin") if isinstance(old, dict) else None
+    if type(pin) is int and pin in RGB_PINS:
+        updated["rgb_pin"] = pin
+        return json.dumps(updated, ensure_ascii=False).encode()
+    return config
+
+
 def upload(board, config, ca, program):
     # Stage and read back every change before activating it.
     suffix = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
@@ -103,6 +121,8 @@ def upload(board, config, ca, program):
         for name, data in (("flight_config.json", config), ("emqx-ca.der", ca), ("main.py", program)):
             target = "/" + name
             previous = board.fs_readfile(target) if board.fs_exists(target) else None
+            if name == "flight_config.json" and previous is not None:
+                data = preserve_rgb_pin(data, previous)
             if previous == data:
                 continue
             temporary = target + "." + suffix + ".tmp"
@@ -161,6 +181,8 @@ def main():
     parser.add_argument("--host", help="EMQX Serverless 배포 도메인")
     parser.add_argument("--ca", help="해당 배포에서 내려받은 CA 인증서 경로")
     parser.add_argument("--room", default=DEFAULT_ROOM, help="트윈 URL과 같은 12자리 16진수 room")
+    parser.add_argument("--rgb-pin", type=int, choices=RGB_PINS,
+                        help="보드 기판이나 제조사 자료에서 확인한 내장 RGB LED의 GPIO 번호")
     args = parser.parse_args()
     args.room = args.room.lower()
     if not re.fullmatch("[0-9a-f]{12}", args.room):

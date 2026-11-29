@@ -14,11 +14,25 @@ export function viewerSession(hash){
   return session;
 }
 
+export function ledTopic(room) {
+  return topics(room).pose.replace(/\/pose$/, '/led');
+}
+
+export function ledRgb(roll) {
+  if (!Number.isInteger(roll) || Math.abs(roll) > 60) return null;
+  const strength = Math.abs(roll) / 60;
+  const edge = Math.round(32 * strength);
+  return [roll > 0 ? edge : 0, Math.round(32 * (1 - strength)), roll < 0 ? edge : 0];
+}
+
 // Every pose crosses an actual WebSocket MQTT broker; no browser-local bus.
-export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPose=()=>{},onLatency=()=>{},mqttLib=globalThis.mqtt}) {
+export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPose=()=>{},onLatency=()=>{},onLedAck,onLedSubscription=()=>{},mqttLib=globalThis.mqtt}) {
   if(!mqttLib?.connect)throw new Error('MQTT를 불러오지 못했습니다. 새로고침해 주세요.');
   const channel=topics(room),receiver=makeReceiver(),device=`${role}-${crypto.randomUUID().slice(0,18)}`;
   const ownCloud=broker==='cloud';
+  const commandTopic=ledTopic(room), statusTopic=commandTopic+'/status';
+  const enableLed=ownCloud&&role==='viewer'&&typeof onLedAck==='function';
+  let pendingLed=null, statusReady=false;
   const options={clientId:`flight-${device}`,clean:true,keepalive:20,reconnectPeriod:2000,connectTimeout:9000,queueQoSZero:false,resubscribe:false};
   let url=BROKERS[broker]?.url;
   if(ownCloud){
@@ -31,7 +45,11 @@ export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPo
   }
   let ready=false,ended=false,denied=false,seq=0,pingTimer=null;const probes=new Map();
   const client=mqttLib.connect(url,options);
-  function state(value){ready=value==='connected';if(!ended)onState(value);}
+  function state(value){
+    ready=value==='connected';
+    if(!ready){pendingLed=null;statusReady=false;}
+    if(!ended)onState(value);
+  }
   function clearProbes(){clearInterval(pingTimer);pingTimer=null;probes.clear();onLatency(null);}
   function deny(){denied=true;clearProbes();state('denied');client.end(true);}
   client.on('connect',()=>{
@@ -41,6 +59,13 @@ export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPo
       if(ended||!client.connected)return;
       if(err||!granted?.length||granted.some(g=>g.qos>=128)){if(ownCloud)deny();else state('error');return;}
       state('connected');clearProbes();
+      if(enableLed){
+        client.subscribe(statusTopic,{qos:0},(error, grants)=>{
+          if(ended||!ready||!client.connected)return;
+          statusReady=!error&&grants?.some(g=>g.topic===statusTopic&&g.qos<128)===true;
+          onLedSubscription(statusReady);
+        });
+      }
       if(role==='viewer'&&!ownCloud)pingTimer=setInterval(()=>{
         if(!ready||!client.connected)return;
         const id=crypto.randomUUID();probes.set(id,performance.now());
@@ -53,6 +78,16 @@ export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPo
     if(ended||!ready||packet?.retain)return;
     const raw=bytes.toString();if(raw.length>1600)return;
     if(role==='viewer'&&topic===channel.pose){const pose=receiver.accept(raw);if(pose&&(!ownCloud||pose.source==='sensor'))onPose(pose);}
+    else if(enableLed&&statusReady&&topic===statusTopic&&pendingLed){
+      let ack;try{ack=JSON.parse(raw);}catch{return;}
+      const {message, sentAt}=pendingLed;
+      if(performance.now()-sentAt>5000||ack?.v!==1||ack.id!==message.id||ack.roll!==message.roll)return;
+      const expected=ledRgb(message.roll);
+      if(!Number.isInteger(ack.pin)||ack.pin<0||ack.pin>48||!Array.isArray(ack.rgb)||ack.rgb.length!==3||
+         !expected.every((value,i)=>value===ack.rgb[i]))return;
+      pendingLed=null;
+      onLedAck(ack);
+    }
     else if(!ownCloud&&topic===(role==='viewer'?channel.pong:channel.ping)){
       let d;try{d=JSON.parse(raw);}catch{return;}
       if(typeof d?.id!=='string'||!/^[a-f0-9-]{36}$/.test(d.id))return;
@@ -67,6 +102,13 @@ export function connectFlight({room,broker='emqx',cloud,role,onState=()=>{},onPo
   });onState('connecting');
   return {
     get ready(){return ready&&client.connected&&!ended;},get topic(){return channel.pose;},
+    sendLed(roll){
+      if(!enableLed||!ready||!client.connected||ended||!ledRgb(roll))return false;
+      const message={v:1,id:crypto.randomUUID(),roll};
+      pendingLed={message,sentAt:performance.now()};
+      client.publish(commandTopic,JSON.stringify(message),{qos:0,retain:false});
+      return message;
+    },
     send(quaternion,source='sensor'){
       if(role!=='sender'||!ready||!client.connected||ended)return false;
       const fields=quaternionFields(quaternion);if(!fields)return false;

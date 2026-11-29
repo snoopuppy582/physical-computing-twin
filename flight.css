@@ -21,3 +21,14 @@
 #cloud-form input{width:100%;padding:10px 12px;border:1px solid #38526c;border-radius:7px;background:#0e1928;color:var(--text);font:inherit;font-size:14px}
 #cloud-form button{margin:8px 0}
 .cloud-topic code{display:block;color:var(--text);overflow-wrap:anywhere}
+.demo-modes{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.demo-modes button{font-size:12px;padding:11px 4px;background:#192839;color:var(--muted);border:1px solid var(--line)}
+.demo-modes button[aria-pressed=true]{color:var(--accent);border-color:#438583;background:#1b343e}
+#led-panel{margin-top:20px}
+#led-panel label{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+#slider-value{color:var(--accent);font-variant-numeric:tabular-nums}
+#roll-slider{display:block;width:100%;margin:9px 0 4px;padding:0;accent-color:var(--accent);cursor:pointer}
+.slider-colors{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
+.led-feedback{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.6;margin:15px 0 10px}
+#led-light{flex:0 0 13px;height:13px;border-radius:50%;background:#576577}
+#resend-led{padding:7px 10px;font-size:11px}
