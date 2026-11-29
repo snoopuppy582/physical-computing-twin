@@ -1,5 +1,5 @@
 // The seat and table are independent props. Coordinates are in metres.
-export function buildStudio(THREE, scene) {
+export function buildStudio(THREE, scene, device) {
   const room = new THREE.Group();
   const chair = new THREE.Group();
   chair.name = 'office-chair';
@@ -170,17 +170,22 @@ export function buildStudio(THREE, scene) {
     }
     mesh(desk,new THREE.BoxGeometry(.028,.028,.49),deskMetal,.543*s,.667,.616);
   }
-  // A low-angle riser leaves the built-in keyboard within reach.
+  // In the fallback room the keyboard meets the same measured hinge used by
+  // the scan. The lid and fan are shared between both representations.
   const stand = material(0x758d83,.42,.4);
-  for(const s of [-1,1]) {
-    pipe(desk,[[s*.122,.711,.373],[s*.122,.712,.546],[s*.122,.724,.556],
-      [s*.122,.737,.531],[s*.122,.724,.372]],.0045,stand);
-  }
   const laptop = new THREE.Group();
   desk.add(laptop);
-  laptop.position.set(0,.733,.456);
-  laptop.rotation.x=-.075;
-  roundedBlock(laptop,.351,.226,.012,.011,.002,laptopBody,0,0,0);
+  laptop.rotation.set(THREE.MathUtils.degToRad(device.closedAngleDeg + 90),
+    device.hinge.rotation.y - Math.PI, 0, 'YXZ');
+  laptop.position.copy(device.hinge.position).sub(vec([0,.008,.103]).applyQuaternion(laptop.quaternion));
+  for (const s of [-1, 1]) {
+    const nose = laptop.localToWorld(vec([s*.12, -.009, -.094]));
+    const heel = laptop.localToWorld(vec([s*.12, -.009, .095]));
+    strut(desk, [nose.x,.71,nose.z], [heel.x,.71,heel.z], .006,.006,stand);
+    strut(desk, [nose.x,.71,nose.z], heel.toArray(), .006,.006,stand);
+    strut(desk, nose.toArray(), heel.toArray(), .006,.006,stand);
+  }
+  roundedBlock(laptop,.329,.214,.012,.011,.002,laptopBody,0,0,0);
   roundedBlock(laptop,.301,.100,.001,.004,0,keys,0,.0064,.017);
   roundedBlock(laptop,.096,.052,.001,.004,0,stand,0,.0064,-.069);
   const keyGeometry=new THREE.BoxGeometry(.0168,.002,.015);
@@ -198,23 +203,6 @@ export function buildStudio(THREE, scene) {
   }
   laptop.add(caps);
   roundedBlock(laptop,.130,.015,.002,.001,0,capMaterial,-.019,.0087,-.021);
-  const lid=new THREE.Group();
-  laptop.add(lid);
-  lid.position.set(0,.006,.106); lid.rotation.x=.39;
-  const back=roundedBlock(lid,.352,.220,.007,.009,.001,laptopBody,0,.111,0);
-  back.rotation.x=Math.PI/2;
-  const screenTexture=texture(256,160,(g,w,h)=>{
-    const grad=g.createLinearGradient(0,0,w,h);
-    grad.addColorStop(0,'#303934');grad.addColorStop(.52,'#57776c');grad.addColorStop(1,'#95afa2');
-    g.fillStyle=grad;g.fillRect(0,0,w,h);
-    for(let n=0;n<4;n++){
-      g.fillStyle=['#3c6157','#35574e','#2c4f46','#25453f'][n];g.beginPath();
-      g.moveTo(0,110+n*8);g.bezierCurveTo(100,140-n*20,125,42+n*14,w,38+n*20);
-      g.lineTo(w,h);g.lineTo(0,h);g.fill();
-    }
-  });
-  const screen=mesh(lid,new THREE.PlaneGeometry(.335,.197),new THREE.MeshBasicMaterial({map:screenTexture}),0,.110,-.0041);
-  screen.rotation.y=Math.PI;
   const mouseGroup=new THREE.Group();desk.add(mouseGroup);
   mouseGroup.position.y=.706;mouseGroup.position.z=.395;
   roundedBlock(mouseGroup,.139,.148,.002,.012,0,wristPad,0,.0013,0);
@@ -260,5 +248,8 @@ export function buildStudio(THREE, scene) {
     desk.visible = visible;
     floor.visible = visible;
   }
-  return {chair, lid, setRoomVisible, setHand, setChairOffset, dispose};
+  function setFanCutaway(enabled) {
+    laptop.visible = !enabled;
+  }
+  return {chair, setRoomVisible, setHand, setChairOffset, setFanCutaway, dispose};
 }

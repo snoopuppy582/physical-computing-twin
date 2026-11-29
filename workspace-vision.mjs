@@ -1,5 +1,5 @@
 import {armJoints, isArmPointDetected, isArmPointVisible} from './workspace-arm-landmarks.mjs';
-import {mountChairCamera} from './workspace-chair-camera.mjs';
+import {mountChairCamera} from './workspace-chair-camera.mjs?v=desk-control';
 import {seatedLeanCue} from './workspace-seated-lean.mjs';
 
 const MODEL_DIR = new URL('./vendor/pose/', import.meta.url);
@@ -176,14 +176,16 @@ function sameSetup(ref, gate, aspect, cameraId) {
 }
 
 export function mountVision(container, {
-  getAngleState = () => null, onPose = () => {}, onHandChange = () => {}, onCameraChange = () => {}, onChairOffset = () => {}, initialHand = 'right'
+  getAngleState = () => null, onPose = () => {}, onMetrics = () => {}, onHandChange = () => {},
+  onCameraChange = () => {}, onChairOffset = () => {}, initialHand = 'right', room = 'moon-2026-proposal'
 } = {}) {
   container.innerHTML = `
     <section class="wv-card" aria-label="웹캠 자세 추적">
       <div class="wv-tools">
-        <button type="button" data-vision="start" class="wv-primary">카메라 켜기</button>
-        <p class="wv-private">영상은 이 브라우저에서만 처리해요.</p>
-        <div class="wv-preview" data-vision="preview" hidden>
+       <div class="wv-input">
+        <div class="wv-line"><h3>카메라 입력</h3><button type="button" data-vision="start" class="wv-primary" aria-pressed="false">카메라 켜기</button></div>
+        <div class="wv-standby" data-vision="standby"><span class="wv-camera-off">카메라 꺼짐</span></div>
+        <div class="wv-preview" data-vision="preview" role="group" aria-label="카메라 미리보기. 의자 영역을 선택할 때 방향키로 이동하고 Enter로 저장합니다." hidden>
           <div class="wv-plot">
             <video data-vision="video" muted playsinline aria-label="내 웹캠 거울 영상"></video>
             <canvas data-vision="canvas" width="640" height="480" aria-label="영상 위에 표시한 얼굴과 양팔 인식점"></canvas>
@@ -195,24 +197,29 @@ export function mountVision(container, {
           <span class="wv-side wv-right">오른팔 <b data-vision="right-arm"></b></span>
           <p data-vision="frame-help"></p>
         </div>
-        <label class="wv-hand">마우스 쓰는 손
-          <select data-vision="hand"><option value="right">오른손</option><option value="left">왼손</option></select>
-        </label>
-        <div class="wv-arm">
+        <p class="wv-private">카메라 영상은 이 제어판에서만 보입니다.</p>
+       </div>
+       <div class="wv-settings">
+        <section class="wv-group">
+        <div class="wv-line"><h3>작업 거리</h3><span data-vision="state" role="status" class="wv-state">카메라 꺼짐</span></div>
+        <div class="wv-metric"><span>기준 대비 얼굴 크기</span><strong data-vision="ratio">—</strong></div>
+        <p data-vision="cue" class="wv-cue">편한 작업 거리를 기준으로 저장할 수 있어요.</p>
+        <label class="wv-fixed"><input type="checkbox" data-vision="fixed">IMU 없이 화면 각도를 고정하고 사용</label>
+        <button type="button" data-vision="save" disabled>작업 거리 기준 저장</button>
+        <button type="button" data-vision="clear" class="wv-clear" hidden>저장한 기준 지우기</button>
+        </section>
+        <section class="wv-group wv-arm">
+          <label class="wv-hand">마우스 쓰는 손
+            <select data-vision="hand"><option value="right">오른손</option><option value="left">왼손</option></select>
+          </label>
           <p class="wv-arm-status" data-vision="arm-status">손목 추적 대기</p>
           <dl>
             <div><dt>어깨에서 손목까지 옆 거리</dt><dd data-vision="lateral">—</dd></div>
             <div><dt>팔꿈치 기준 손목 높이</dt><dd data-vision="height">—</dd></div>
           </dl>
-          <p class="wv-unit">화면에 보이는 어깨너비가 1배예요.</p>
-        </div>
-        <div class="wv-metric"><span>기준 대비 얼굴 크기</span><strong data-vision="ratio">—</strong></div>
-        <span data-vision="state" role="status" class="wv-state">카메라 꺼짐</span>
-        <p data-vision="cue" class="wv-cue">편한 작업 거리를 기준으로 저장할 수 있어요.</p>
-        <label class="wv-fixed"><input type="checkbox" data-vision="fixed">IMU 없이 화면 각도를 고정하고 사용</label>
-        <button type="button" data-vision="save" disabled>작업 거리 기준 저장</button>
-        <button type="button" data-vision="clear" class="wv-clear" hidden>저장한 기준 지우기</button>
-        <div class="wv-chair" data-vision="chair-region" data-state="off" data-offset-z="">
+          <p class="wv-unit">화면에 보이는 어깨너비가 1배입니다.</p>
+        </section>
+        <div class="wv-group wv-chair" data-vision="chair-region" data-state="off" data-offset-z="">
           <label class="wv-fixed"><input type="checkbox" data-vision="chair-enabled">의자 앞뒤 이동 추적</label>
           <div class="wv-chair-detail" data-vision="chair-detail" hidden>
             <p>카메라를 고정하고, 등받이에서 몸에 가리지 않는 무늬나 모서리를 선택하세요. 드래그하면 범위를 바꿀 수 있어요.</p>
@@ -222,22 +229,26 @@ export function mountVision(container, {
             <button type="button" data-vision="chair-choice" class="wv-clear" hidden>의자 부분 다시 선택</button>
           </div>
         </div>
+       </div>
       </div>
     </section>`;
   const el = key => container.querySelector(`[data-vision="${key}"]`);
-  const ui = Object.fromEntries(['preview','video','canvas','tracking','left-arm','right-arm','frame-help','state','ratio','cue','start','save','fixed','clear','hand','arm-status','lateral','height'].map(k => [k,el(k)]));
+  const ui = Object.fromEntries(['preview','standby','video','canvas','tracking','left-arm','right-arm','frame-help','state','ratio','cue','start','save','fixed','clear','hand','arm-status','lateral','height','chair-region','chair-enabled'].map(k => [k,el(k)]));
   const ctx = ui.canvas.getContext('2d');
   const video = ui.video;
   const events = new AbortController();
   const chair = mountChairCamera(container, video, ui.preview, events, onChairOffset);
   let generation = 0, active = false, loaded = false, stream, detector, timer, reference = null;
   let aspect = 4/3, points = null, samples = [], near = {}, sampleTime = null, setupKey = '', cameraId = '';
-  let lastFrame = null, frameAt = null;
+  let lastFrame = null, frameAt = null, observedAt = null;
+  let distanceRatio = null, arm = {}, chairAt = null;
+  const referenceKey = room === 'moon-2026-proposal' ? REFERENCE_KEY : REFERENCE_KEY + '.' + room;
   ui.hand.value = initialHand === 'left' ? 'left' : 'right';
-  try { const saved = JSON.parse(localStorage.getItem(REFERENCE_KEY)); if (validReference(saved)) reference = saved; } catch {}
+  try { const saved = JSON.parse(localStorage.getItem(referenceKey)); if (validReference(saved)) reference = saved; } catch {}
   function status(title, cue) { if (ui.state.textContent !== title) ui.state.textContent=title; if (ui.cue.textContent !== cue) ui.cue.textContent=cue; }
   function showArm() {
-    const {reason, lateral, height} = measureArm(lastFrame?.landmarks, ui.hand.value, aspect);
+    arm = measureArm(lastFrame?.landmarks, ui.hand.value, aspect);
+    const {reason, lateral, height} = arm;
     const direction = (value, pos, neg, level) => Math.abs(value) < .05 ? level :
       `${value > 0 ? pos : neg} ${Math.abs(value).toFixed(1)}배`;
     ui['arm-status'].textContent = reason || (Number.isFinite(lateral) ? '손목 추적 중' : '손목 추적 대기');
@@ -249,11 +260,24 @@ export function mountVision(container, {
     ui.hand.value = side === 'left' ? 'left' : 'right';
     showArm();
     onHandChange(ui.hand.value);
+    sendMetrics();
   }
-  function feedPose(frame) {
-    lastFrame = frame;
+  function sendMetrics() {
+    const state = ui['chair-region'].dataset.state;
+    if (!active || !ui['chair-enabled'].checked || ['unconfigured','selected','selecting','weak'].includes(state)) chairAt = null;
+    const freshPose = Boolean(lastFrame && frameAt !== null && performance.now() - frameAt <= FRESH_FRAME_MS);
+    onMetrics({observedAt:freshPose ? observedAt : null,
+      distanceRatio:freshPose ? distanceRatio : null, near:freshPose && distanceRatio !== null ? Boolean(near.near) : null,
+      lateral:freshPose ? arm.lateral ?? null : null, height:freshPose ? arm.height ?? null : null,
+      handStatus:freshPose ? ui['arm-status'].textContent : '손목 추적 대기',
+      chairState:state, chairAt});
+  }
+  function clearMotion() {
+    lastFrame = null; observedAt = null;
     showArm();
-    onPose(frame);
+    resetWindow();
+    sendMetrics();
+    onPose(null);
   }
   function showTracking(poseCount) {
     const left = armTrackingState(lastFrame?.landmarks, 'left');
@@ -274,7 +298,7 @@ export function mountVision(container, {
     }
     ui.clear.hidden = !reference;
   }
-  function resetWindow() { samples = []; near = {}; sampleTime = null; ui.ratio.textContent='—'; ui.save.disabled = true; }
+  function resetWindow() { samples = []; near = {}; distanceRatio = null; sampleTime = null; ui.ratio.textContent='—'; ui.save.disabled = true; }
   function stop(message = '편한 작업 거리를 기준으로 저장할 수 있어요.') {
     generation++;
     active = loaded = false;
@@ -283,19 +307,24 @@ export function mountVision(container, {
     video.pause(); video.srcObject = null;
     detector?.close(); detector = null;
     points=null; setupKey = ''; cameraId = '';
-    frameAt=null; chair.reset(); feedPose(null); resetWindow(); draw(); onCameraChange(false);
+    frameAt=null; chair.reset(); clearMotion(); draw(); onCameraChange(false);
     ui.preview.hidden = ui.tracking.hidden = true;
+    ui.standby.hidden = false; ui.standby.firstElementChild.textContent = '카메라 꺼짐';
+    ui.start.setAttribute('aria-pressed','false');
     ui.start.textContent='카메라 켜기'; status('카메라 꺼짐',message);
   }
   function gateNow() { return angleGate(getAngleState(), ui.fixed.checked); }
   function sample(result, now) {
     const measured = measurePose(result.landmarks, aspect);
     const chairReading = chair.sample(result.landmarks, measured.span, getAngleState(), now);
+    if (Number.isFinite(chairReading?.observedAt)) chairAt = chairReading.observedAt;
     frameAt = now;
+    observedAt = Date.now();
     const landmarks = result.landmarks?.length === 1 ? result.landmarks[0] : null;
     const hasAnchor = landmarks && (isArmPointVisible(landmarks[11]) || isArmPointVisible(landmarks[12]) ||
       (visible(landmarks[0]) && visible(landmarks[2]) && visible(landmarks[5])));
-    feedPose(hasAnchor ? {landmarks, worldLandmarks:result.worldLandmarks?.[0] ?? [], aspect, leanCue:seatedLeanCue(chairReading)} : null);
+    lastFrame = hasAnchor ? {landmarks, worldLandmarks:result.worldLandmarks?.[0] ?? [], aspect, leanCue:seatedLeanCue(chairReading)} : null;
+    showArm();
     showTracking(result.landmarks?.length ?? 0);
     const gate = gateNow();
     const key = gate.mode ?? '';
@@ -314,17 +343,18 @@ export function mountVision(container, {
       const mismatch = reference && sameSetup(reference,gate,aspect,cameraId);
       if (reference && !mismatch) {
         const ratio = measured.span/reference.span;
+        distanceRatio = ratio;
         near=distanceState(ratio,now,near);
         ui.ratio.textContent=Math.round(ratio*100)+'%';
         status(near.near ? '거리 확인' : '기준 비교 중',near.near ?
           '평소보다 화면에 가까워졌습니다. 거리를 확인하거나 글자를 키워 보세요.' :
           '저장한 위치와 현재 얼굴 크기를 비교하고 있습니다.');
       } else {
-        near={}; ui.ratio.textContent='—';
+        near={}; distanceRatio=null; ui.ratio.textContent='—';
         status('기준 설정',mismatch || '편한 거리에 앉아 정면을 보고 기준을 저장하세요.');
       }
     }
-    draw();
+    sendMetrics(); onPose(lastFrame); draw();
   }
   function loop(token) {
     if (token !== generation || !loaded) return;
@@ -346,7 +376,7 @@ export function mountVision(container, {
         }
         catch { stop('윤곽을 읽지 못했습니다. 카메라를 다시 켜 주세요.'); return; }
       } else if (frameAt !== null && performance.now()-frameAt > FRESH_FRAME_MS) {
-        frameAt=null; chair.unavailable(); feedPose(null); showTracking(0); resetWindow(); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
+        frameAt=null; chair.unavailable(); clearMotion(); showTracking(0); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
       }
       // Include inference time in the target period and leave slow devices time to render.
       timer=setTimeout(run,Math.max(16, FRAME_INTERVAL_MS - (performance.now() - started)));
@@ -357,7 +387,8 @@ export function mountVision(container, {
     if (active) { stop(); return; }
     if (!navigator.mediaDevices?.getUserMedia) { stop('카메라를 지원하는 브라우저에서 HTTPS로 접속하세요.'); return; }
     const token=++generation;
-    active=true; onCameraChange(true); ui.start.textContent='카메라 끄기'; status('카메라 연결 중','브라우저에서 카메라 접근을 허용해 주세요.');
+    active=true; ui.start.setAttribute('aria-pressed','true'); ui.standby.firstElementChild.textContent='카메라 연결 중';
+    ui.start.textContent='카메라 끄기'; status('카메라 연결 중','브라우저에서 카메라 접근을 허용해 주세요.');
     try {
       const incoming=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
       if (token!==generation) { incoming.getTracks().forEach(t=>t.stop()); return; }
@@ -371,7 +402,7 @@ export function mountVision(container, {
       if (token!==generation) return;
       aspect=video.videoWidth/video.videoHeight || 4/3;
       ui.canvas.height=Math.round(ui.canvas.width/aspect);
-      ui.preview.hidden = false;
+      ui.preview.hidden = false; ui.standby.hidden = true; onCameraChange(true);
       status('윤곽 모델 준비 중','처음 사용할 때 자세 모델을 불러옵니다.');
       const local=await createDetector(()=>token===generation);
       if (token!==generation) { local?.close(); return; }
@@ -386,22 +417,23 @@ export function mountVision(container, {
   }
   ui.start.addEventListener('click',start,{signal:events.signal});
   ui.hand.addEventListener('change',()=>setHand(ui.hand.value),{signal:events.signal});
-  ui.fixed.addEventListener('change',()=>{resetWindow();},{signal:events.signal});
+  ui['chair-enabled'].addEventListener('change',sendMetrics,{signal:events.signal});
+  el('chair-choice').addEventListener('click',sendMetrics,{signal:events.signal});
+  ui.fixed.addEventListener('change',()=>{resetWindow(); sendMetrics();},{signal:events.signal});
   ui.save.addEventListener('click',()=>{
     const span=stableSpan(samples), gate=gateNow();
     if (!active || !span || gate.reason || setupKey!==gate.mode || sampleTime===null || performance.now()-sampleTime>FRESH_FRAME_MS) return;
     const outline=Object.fromEntries(Object.entries(points).filter(([key]) => Object.hasOwn(faceAndShoulders,key)));
     reference={v:1,span,aspect,points:outline,mode:gate.mode,angle:gate.angle,cameraId};
-    try { localStorage.setItem(REFERENCE_KEY,JSON.stringify(reference)); } catch {}
-    near={}; draw(); status('기준 저장됨','현재 작업 거리와 윤곽을 기준으로 저장했습니다.');
+    try { localStorage.setItem(referenceKey,JSON.stringify(reference)); } catch {}
+    resetWindow(); sendMetrics(); draw(); status('기준 저장됨','현재 작업 거리와 윤곽을 기준으로 저장했습니다.');
   },{signal:events.signal});
   ui.clear.addEventListener('click',()=>{
-    reference=null; near={}; ui.ratio.textContent='—';
-    try { localStorage.removeItem(REFERENCE_KEY); } catch {}
-    draw(); status(active ? '기준 설정' : '카메라 꺼짐','저장한 기준을 지웠습니다.');
+    reference=null; resetWindow();
+    try { localStorage.removeItem(referenceKey); } catch {}
+    sendMetrics(); draw(); status(active ? '기준 설정' : '카메라 꺼짐','저장한 기준을 지웠습니다.');
   },{signal:events.signal});
   window.addEventListener('pagehide',()=>stop(),{signal:events.signal});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden && active) stop('카메라를 일시 종료했습니다. 다시 켜서 이어서 측정하세요.');},{signal:events.signal});
   draw();
   const dispose = () => { events.abort(); stop(); container.replaceChildren(); };
   return Object.assign(dispose,{setHand,toggleCamera:start,isActive:()=>active});

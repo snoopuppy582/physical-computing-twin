@@ -1,4 +1,6 @@
 import {createWorkspaceAudio} from './workspace-audio.mjs';
+import {roomFromURL} from './cooler-core.mjs?v=desk-room';
+import {createWorkspaceSender} from './workspace-sync.mjs';
 
 const $ = id => document.getElementById(id);
 const FRESH_MS = 6000;
@@ -17,23 +19,35 @@ let generation = 0;
 let latest = null;
 let pending = null;
 let notice = '';
-let model = null;
-let initializeModel = null;
+const room = roomFromURL(location.href);
+const senders = new Map();
 let visionDisposer = null;
+let visionLoading = false;
 let visionGeneration = 0;
-let human = null;
-let humanReady = false;
 let frame = null;
+let frameAt = null;
+let metrics = null;
 let hand = 'right';
-let view = 'three-quarter';
-let chosenView = null;
 let cameraActive = false;
-let chairType = 'scan';
-let bodyMode = 'human';
+let manualChairTouched = false;
 let trackedChairZ = null;
+let lastChairPacket = null;
 let angleAPI = null;
-let displayedAngles = '';
+let localLid = null;
+let latestLid = null;
 let sound = null;
+
+function publish(group, value, options) {
+  if (!senders.has(group)) senders.set(group, createWorkspaceSender(room, group));
+  senders.get(group).publish(value, options);
+}
+
+function release(group) {
+  senders.get(group)?.close();
+  senders.delete(group);
+}
+
+publish('panel', {open: true}, {ttlMs: 0});
 
 function write(id, value) {
   const el = $(id);
@@ -57,7 +71,7 @@ function renderAudioNotice(state) {
   else if (!message && state.loading) message = '시냇물을 불러오는 중입니다.';
   else if (!message && state.cue && !sample) message = connection === 'connected'
     ? '보드에서 새 각도 신호를 기다리는 중입니다.'
-    : '확인음을 들으려면 화면 각도 탭에서 보드를 연결하세요.';
+    : '확인음을 들으려면 화면 각도 탭에서 IMU를 연결하세요.';
   else if (!message && state.cue && sample.referenceDeg === null) message = '화면 각도 탭에서 기준을 저장하세요.';
   else if (!message && state.cue && sample.ledOwner === 'flight') message = '화면 각도 탭에서 ‘기준각 LED로 복귀’를 누르세요.';
   const notice = $('audio-notice');
@@ -74,6 +88,10 @@ function renderAudio(state) {
   $('audio-volume').setAttribute('aria-valuetext', percent + '%');
   write('audio-level-value', percent + '%');
   renderAudioNotice(state);
+  if (senders.has('sound') || state.stream || state.cue || state.muted || state.volume !== .30) {
+    const {stream, cue, muted, volume, loading} = state;
+    publish('sound', {stream, cue, muted, volume, loading});
+  }
 }
 
 function openAudioSession() {
@@ -108,6 +126,7 @@ function angleForCamera() {
 function statusText(sample) {
   if (connection === 'error' || connection === 'denied') {
     if (source === 'cloud') return '브로커 주소와 MQTT 계정, 보드의 연결 번호를 확인하세요.';
+    if (latestLid) return '덮개 상태를 읽었습니다. 화면 기울기는 IMU 연결을 기다립니다.';
     return 'MSI 온도 수집기 실행과 브라우저의 로컬 네트워크 접근 권한을 확인하세요.';
   }
   if (pending) return '보드에서 명령을 확인하는 중입니다.';
@@ -115,9 +134,10 @@ function statusText(sample) {
   if (!sample) {
     if (connection === 'connected' && latest?.angleDeg === null && Date.now() - latest.at <= FRESH_MS)
       return 'ESP32는 연결됐지만 유효한 각도가 없습니다. 센서의 네 선과 부착 방향을 확인하세요.';
+    if (latestLid) return '덮개 상태를 읽었습니다. 기울기를 보려면 IMU의 전원과 Wi-Fi를 확인하세요.';
     if (connection === 'connected') return '최근 각도 신호가 없습니다. 보드의 전원과 Wi-Fi를 확인하세요.';
     if (connection === 'reconnecting') return '보드와 다시 연결하는 중입니다.';
-    return 'MSI에서 수집기를 실행한 뒤 화면 뒷면의 보드에 연결하세요.';
+    return 'MSI에서 수집기를 실행하고 ‘이 노트북 연결’을 누르세요. 덮개 열림은 Windows가, 기울기는 화면 뒤 IMU가 읽습니다.';
   }
   if (!Number.isFinite(sample.referenceDeg)) return '화면을 편한 위치에서 잠시 멈추고 현재 각도를 저장하세요.';
   if (sample.matched) return '저장한 화면 각도에 맞았습니다.';
@@ -131,11 +151,6 @@ function renderAngle() {
   const sample = freshSample();
   const current = sample?.angleDeg ?? null;
   const reference = sample?.referenceDeg ?? null;
-  const angles = [current, reference].join('/');
-  if (model && angles !== displayedAngles) {
-    model.setAngles(current, reference);
-    displayedAngles = angles;
-  }
   write('angle-current', formatAngle(current));
   write('angle-reference', Number.isFinite(reference) ? formatAngle(reference) + '°' : '—');
   const led = !sample ? '—' : sample.ledOwner === 'flight' ? '비행기 실습 사용 중' :
@@ -144,8 +159,8 @@ function renderAngle() {
   $('angle-led').dataset.match = String(Boolean(sample?.ledGreen));
   write('angle-link-state', sample ? '실시간 IMU' : stateLabels[connection]);
   $('angle-link-state').dataset.live = String(Boolean(sample));
-  $('angle-connect').dataset.connected = String(Boolean(transport || inProgress));
-  write('angle-connect', transport || inProgress ? '보드 연결 해제' : '이 MSI에서 보드 연결');
+  $('angle-connect').dataset.connected = String(Boolean(transport || inProgress || localLid));
+  write('angle-connect', transport || inProgress || localLid ? '연결 해제' : '이 노트북 연결');
   $('angle-save').disabled = !sample?.stable || Boolean(pending);
   $('angle-save').classList.toggle('action-primary', !$('angle-save').disabled);
   $('angle-resume').hidden = !sample || sample.ledOwner !== 'flight' || !Number.isFinite(reference);
@@ -155,11 +170,16 @@ function renderAngle() {
 
 function detachBoard() {
   generation++;
+  localLid?.close();
+  localLid = latestLid = null;
+  write('lid-state', '—');
+  release('lid');
   sound?.resetAngle();
   inProgress = false;
   transport?.close();
   transport = null;
   connection = 'idle';
+  release('angle');
   latest = null;
   pending = null;
   notice = '';
@@ -173,6 +193,19 @@ async function attachBoard(method) {
   inProgress = true;
   connection = 'connecting';
   renderAngle();
+  if (method === 'local') {
+    import('./workspace-lid.mjs').then(({connectLocalLid}) => {
+      if (token !== generation) return;
+      localLid = connectLocalLid({onLid(sample) {
+        if (token !== generation) return;
+        latestLid = sample;
+        if (sample) publish('lid', sample, {ttlMs: FRESH_MS});
+        else release('lid');
+        write('lid-state', sample ? (sample.state === 'closed' ? '닫힘' : '열림') : '—');
+      }});
+      renderAngle();
+    }).catch(() => {});
+  }
   try {
     angleAPI ??= await import('./workspace-angle.mjs?v=3');
     if (token !== generation) return;
@@ -183,6 +216,7 @@ async function attachBoard(method) {
         if (state !== 'connected') {
           latest = null;
           sound?.resetAngle();
+          if (senders.has('angle')) publish('angle', {sample: null, connection: state});
         }
         renderAngle();
       },
@@ -196,6 +230,7 @@ async function attachBoard(method) {
       onAngle(sample) {
         if (token !== generation) return;
         latest = sample;
+        publish('angle', {sample, connection});
         if (pending && sample.ack === pending.id && sample.result) {
           const results = {
             saved: '보드에 기준 각도를 저장했습니다.', resumed: '기준 각도 LED 제어로 돌아왔습니다.',
@@ -249,7 +284,7 @@ function boardCommand(method) {
 }
 
 $('angle-connect').addEventListener('click', () => {
-  if (transport || inProgress) detachBoard();
+  if (transport || inProgress || localLid) detachBoard();
   else attachBoard('local');
 });
 $('angle-cloud-form').addEventListener('submit', event => {
@@ -259,197 +294,124 @@ $('angle-cloud-form').addEventListener('submit', event => {
 $('angle-save').addEventListener('click', () => boardCommand('saveReference'));
 $('angle-resume').addEventListener('click', () => boardCommand('resumeReference'));
 
-function humanState(state, message) {
-  $('human-status').dataset.state = state;
-  write('human-status', message);
-}
-
 function reflectPose() {
-  if (humanReady) humanState(frame ? 'live' : 'ready', frame ? '웹캠 추적 중' : cameraActive ? '사람 인식 대기' : '기본 자세');
-  human?.setFrame(frame);
+  if (!cameraActive) return;
+  publish('pose', {active: true, frame, frameAt, hand, metrics});
 }
 
 function moveChair() {
   const slider = $('chair-position');
-  const value = Number(slider.value);
+  const manual = Number(slider.value);
   const automatic = Number.isFinite(trackedChairZ);
-  const z = Math.min(.25, Math.max(-.25, -value / 100 + (trackedChairZ ?? 0)));
+  const z = Math.min(.25, Math.max(-.25, -manual / 100 + (trackedChairZ ?? 0)));
+  const label = manual === 0 ? '가운데' : (manual > 0 ? '뒤로 ' : '앞으로 ') + Math.abs(manual) + '단계';
   slider.disabled = automatic;
-  $('human-model').dataset.chairSource = automatic ? 'camera' : 'manual';
-  $('human-model').dataset.chairZ = z.toFixed(3);
-  slider.setAttribute('aria-valuetext', value === 0 ? '가운데' : (value > 0 ? '뒤로 ' : '앞으로 ') + Math.abs(value) + '단계');
-  human?.setChairOffset({x: 0, z});
-}
-
-async function selectChair(type) {
-  const scene = human;
-  if (!scene || !humanReady) return;
-  const control = $('chair-type');
-  const message = $('chair-message');
-  control.disabled = true;
-  message.hidden = type !== 'scan';
-  message.textContent = type === 'scan' ? '의자 스캔을 불러오는 중입니다.' : '';
-  try {
-    if (!await scene.setChairType(type)) throw new Error('Chair unavailable');
-    if (scene !== human) return;
-    chairType = type;
-    message.hidden = true;
-  } catch {
-    if (scene !== human) return;
-    chairType = $('human-model').dataset.chairType || 'model';
-    control.value = chairType;
-    message.textContent = '의자 스캔을 열지 못했습니다. 다시 선택해 주세요.';
-    message.hidden = false;
-  } finally {
-    if (scene === human) control.disabled = false;
+  slider.setAttribute('aria-valuetext', label);
+  write('chair-position-value', automatic ? '카메라 추적 중' : label);
+  if (!automatic && !manualChairTouched) {
+    lastChairPacket = null;
+    release('chair');
+    return;
   }
+  const packet = {
+    z,
+    source: automatic ? 'camera' : 'manual',
+    chairState: automatic ? (metrics?.chairState ?? 'acquiring') : 'manual',
+    at: automatic ? (metrics?.chairAt ?? null) : null
+  };
+  if (lastChairPacket && Object.keys(packet).every(key => packet[key] === lastChairPacket[key])) return;
+  lastChairPacket = packet;
+  publish('chair', packet);
 }
 
-function selectView(next) {
-  view = next;
-  $('human-model').dataset.view = next;
-  human?.setView(next);
-  for (const button of document.querySelectorAll('[data-human-view]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.humanView === next));
-  }
-}
+$('chair-position').addEventListener('input', () => {
+  manualChairTouched = true;
+  moveChair();
+});
+$('camera-stop').addEventListener('click', () => {
+  if (cameraActive) visionDisposer?.toggleCamera();
+});
 
-function selectBodyMode(next) {
-  bodyMode = next;
-  $('human-model').dataset.bodyMode = next;
-  human?.setBodyMode(next);
-  for (const button of document.querySelectorAll('button[data-body-mode]')) {
-    button.setAttribute('aria-pressed', String(button.dataset.bodyMode === next));
-  }
-}
-for (const button of document.querySelectorAll('button[data-body-mode]')) {
-  button.addEventListener('click', () => selectBodyMode(button.dataset.bodyMode));
-}
-
-for (const button of document.querySelectorAll('[data-human-view]')) {
-  button.addEventListener('click', () => {
-    chosenView = button.dataset.humanView;
-    selectView(chosenView);
-  });
-}
-$('chair-position').addEventListener('input', moveChair);
-$('chair-type').addEventListener('change', event => selectChair(event.target.value));
-$('human-camera-toggle').addEventListener('click', () => visionDisposer?.toggleCamera());
-
-async function mountPosture(token) {
-  const current = () => token === visionGeneration && activeView === 'workspace';
-  humanState('loading', '3D 모형 불러오는 중');
-  try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=6');
-    if (!current()) return;
-    human = mountHuman($('human-model'), {
-      onRoomState(state) {
-        if (!current()) return;
-        const message = $('room-message');
-        message.hidden = state === 'ready';
-        if (!message.hidden) message.textContent = state === 'loading'
-          ? '내 방 스캔을 불러오는 중입니다.'
-          : '방 스캔을 열지 못했습니다.';
-      },
-      onStatus({state, message}) {
-        if (!current()) return;
-        humanReady = state === 'ready';
-        if (humanReady) reflectPose();
-        if (state === 'error') humanState('error', message || '3D 모형을 열지 못했습니다');
-      }
-    });
-    human.setHand(hand);
-    selectBodyMode(bodyMode);
-    selectView(view);
-    moveChair();
-    await human.ready;
-    if (!current() || !humanReady) return;
-    $('chair-type').value = chairType;
-    await selectChair(chairType);
-  } catch {
-    if (current()) humanState('error', '3D 모형을 열지 못했습니다');
-  }
+function showCameraStop() {
+  $('camera-stop').hidden = !cameraActive || activeView === 'workspace';
 }
 
 function mountAngle() {
-  if (!initializeModel) {
-    initializeModel = import('./workspace-model.mjs').then(({mountScreenModel}) => {
-      if (activeView !== 'angle') { initializeModel = null; return; }
-      model = mountScreenModel($('screen-model'));
-      displayedAngles = 'not-rendered';
-      renderAngle();
-    }).catch(() => {
-      initializeModel = null;
-      $('screen-model').textContent = '3D 화면을 불러올 수 없습니다.';
-    });
-  }
-  model?.resize();
-  // Prefill only public routing details. Credentials stay in the input fields.
   import('./workspace-angle.mjs?v=3').then(api => {
     angleAPI = api;
     if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
     if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;
   }).catch(() => {});
 }
+
 async function mountWorkspace() {
+  // The control tab owns the camera even while the student is watching the twin.
+  if (visionDisposer || visionLoading) return;
+  visionLoading = true;
   const token = ++visionGeneration;
-  mountPosture(token);
+  const current = () => token === visionGeneration;
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=6');
-    if (token !== visionGeneration || activeView !== 'workspace') return;
+    const {mountVision} = await import('./workspace-vision.mjs?v=desk-control');
+    if (!current()) return;
     visionDisposer = mountVision($('vision-panel'), {
-      getAngleState: angleForCamera,
+      room,
       initialHand: hand,
+      getAngleState: angleForCamera,
+      onMetrics(next) {
+        if (!current()) return;
+        metrics = next;
+        if (Number.isFinite(trackedChairZ)) moveChair();
+      },
       onChairOffset(z) {
-        if (token !== visionGeneration) return;
+        if (!current()) return;
         trackedChairZ = Number.isFinite(z) ? z : null;
         moveChair();
       },
-      onPose(next) {
-        if (token !== visionGeneration) return;
-        frame = next;
+      onHandChange(side) {
+        if (!current()) return;
+        hand = side;
         reflectPose();
       },
-      onHandChange(side) {
-        if (token !== visionGeneration) return;
-        hand = side;
-        human?.setHand(side);
+      onPose(next) {
+        if (!current()) return;
+        frame = next;
+        frameAt = frame ? (metrics?.observedAt ?? null) : null;
+        reflectPose();
       },
       onCameraChange(active) {
-        if (token !== visionGeneration) return;
+        if (!current()) return;
         cameraActive = active;
-        if (!chosenView) selectView('three-quarter');
-        write('human-camera-toggle', active ? '카메라 끄기' : '카메라 켜기');
-        reflectPose();
+        if (active) reflectPose();
+        else {
+          frame = frameAt = metrics = null;
+          release('pose');
+          trackedChairZ = null;
+          moveChair();
+        }
+        showCameraStop();
       }
     });
-    $('human-camera-toggle').disabled = false;
   } catch {
-    if (token !== visionGeneration) return;
-    $('vision-panel').textContent = '작업 거리 화면을 불러오지 못했습니다. 페이지를 새로고침하세요.';
+    if (current()) $('vision-panel').textContent = '카메라 설정을 열지 못했습니다. 페이지를 새로고침하세요.';
+  } finally {
+    if (current()) visionLoading = false;
   }
 }
 
 function unmountVision() {
   visionGeneration++;
+  visionLoading = false;
   visionDisposer?.();
   visionDisposer = null;
-  $('vision-panel').replaceChildren();
-  $('human-camera-toggle').disabled = true;
-  $('chair-type').disabled = true;
-  $('chair-type').value = chairType;
-  $('chair-message').hidden = true;
-  write('human-camera-toggle', '카메라 켜기');
-  human?.dispose();
-  human = null;
-  humanReady = false;
-  trackedChairZ = null;
-  moveChair();
-  delete $('human-model').dataset.roomState;
-  $('room-message').hidden = true;
-  frame = null;
   cameraActive = false;
-  if (!chosenView) selectView('three-quarter');
+  frame = frameAt = metrics = null;
+  trackedChairZ = null;
+  lastChairPacket = null;
+  manualChairTouched = false;
+  $('chair-position').value = '0';
+  moveChair();
+  showCameraStop();
+  $('vision-panel').replaceChildren();
 }
 
 function updateRoute() {
@@ -466,8 +428,8 @@ function updateRoute() {
     else tab.removeAttribute('aria-current');
   }
   if (activeView === next) return;
-  if (activeView === 'workspace') unmountVision();
   activeView = next;
+  showCameraStop();
   for (const key of ['workspace', 'angle', 'cooling']) $(key + '-panel').hidden = next !== key;
   $('connection').hidden = next !== 'cooling';
   window.dispatchEvent(new Event('dashboardviewchange'));
@@ -490,14 +452,13 @@ window.addEventListener('pagehide', () => {
   audioMenu.open = false;
   detachBoard();
   unmountVision();
-  model?.dispose();
-  model = null;
-  initializeModel = null;
+  for (const group of senders.keys()) release(group);
   activeView = null;
   $('angle-password').value = '';
 });
 window.addEventListener('pageshow', event => {
   if (event.persisted) {
+    publish('panel', {open: true}, {ttlMs: 0});
     openAudioSession();
     updateRoute();
   }
@@ -509,6 +470,11 @@ setInterval(() => {
     clearNoticeLater(generation);
   }
   if (latest && !freshSample()) sound?.resetAngle();
+  if (latestLid && Date.now() - latestLid.at > FRESH_MS) {
+    latestLid = null;
+    write('lid-state', '—');
+    release('lid');
+  }
   if (activeView === 'angle') renderAngle();
   else if (sound && sound.state.cue && audioMenu.open) renderAudioNotice(sound.state);
 }, 500);

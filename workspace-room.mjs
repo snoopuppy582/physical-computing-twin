@@ -1,4 +1,4 @@
-import { DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from './vendor/three/three.module.js';
+import { DoubleSide, Euler, Group, MathUtils, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from './vendor/three/three.module.js';
 
 // Both SPZ files are centred on the same point, at floor level under the
 // original chair column. The 3D person's forward axis points toward the desk.
@@ -19,8 +19,9 @@ function createScreenCovers(data) {
   covers.name = 'Redacted laptop and monitor screens';
   const material = new MeshBasicMaterial({color: '#25302f', side: DoubleSide});
   for (const cover of data) {
-    // The scan also caught a workstation across the room. Only the two
-    // monitors in this desk bay belong in its local cutaway.
+    // This lid was erased when the public SPZ was made. Its articulated
+    // replacement is in world coordinates and stays with the keyboard.
+    if (cover.name === 'middle_screen') continue;
     const center = new Vector3().fromArray(cover.position).sub(scanOrigin);
     if (Math.hypot(center.x, center.z)*scale > bayRadius) continue;
     const panel = new Mesh(new PlaneGeometry(...cover.size), material);
@@ -31,18 +32,33 @@ function createScreenCovers(data) {
   return covers;
 }
 
-export async function loadWorkstationScan({renderer, onDirty}) {
+export async function loadWorkstationScan({renderer, onDirty, device}) {
   const {SparkRenderer, SplatMesh, dyno} = await import('./vendor/spark/spark.module.js');
   const cutDirection = dyno.dynoVec3(new Vector3());
   const cutDepth = dyno.dynoFloat(1);
   const number = value => dyno.dynoConst('float', value);
+  const ceiling = dyno.dynoFloat(10);
+  const folded = dyno.dynoFloat(0);
+  // In the folded position splats from the photographed keys can protrude
+  // through the thin metal lid. Mask the key surface inside its footprint.
+  const deckRotation = new Euler(-MathUtils.degToRad(device.closedAngleDeg), device.hinge.rotation.y, 0, 'YXZ');
+  const scanAxis = (x,y,z) => dyno.dynoVec3(new Vector3(x,y,z)
+    .applyEuler(deckRotation).applyAxisAngle(up,-scanAngle).multiplyScalar(scale));
+  const cross = scanAxis(1,0,0), along = scanAxis(0,1,0), normal = scanAxis(0,0,1);
+  const keyboard = dyno.dynoVec3(new Vector3(0,device.lidHeight/2,0)
+    .applyEuler(deckRotation).add(device.hinge.position).applyAxisAngle(up,-scanAngle).divideScalar(scale));
   const cutaway = dyno.dynoBlock({gsplat:dyno.Gsplat}, {gsplat:dyno.Gsplat}, ({gsplat}) => {
     const {center, y, opacity} = dyno.splitGsplat(gsplat).outputs;
     const depth = dyno.dot(center, cutDirection);
     const foreground = dyno.smoothstep(cutDepth, dyno.add(cutDepth, number(.09)), depth);
     const aboveFloor = dyno.smoothstep(number(.08), number(.14), y);
     const alpha = dyno.mul(opacity, dyno.sub(number(1), dyno.mul(foreground, aboveFloor)));
-    return {gsplat: dyno.combineGsplat({gsplat, opacity:alpha})};
+    const delta = dyno.sub(center,keyboard);
+    const within = (axis, limit) => dyno.step(dyno.abs(dyno.dot(delta,axis)),number(limit));
+    const keys = dyno.mul(within(cross,device.lidWidth/2+.002),
+      dyno.mul(within(along,device.lidHeight/2+.002),within(normal,.018)));
+    const unobstructed = dyno.sub(number(1),dyno.mul(keys,folded));
+    return {gsplat: dyno.combineGsplat({gsplat, opacity:dyno.mul(alpha,dyno.mul(unobstructed,dyno.step(y,ceiling)))})};
   });
   const room = new SplatMesh({url: new URL('room-no-chair.spz', assets).href,
     objectModifier:cutaway, editable:false, raycastable:false});
@@ -69,17 +85,23 @@ export async function loadWorkstationScan({renderer, onDirty}) {
     dispose();
     throw error;
   }
-  function updateCutaway(camera, target) {
+  function updateCutaway(camera, target, view) {
     // Slice only the part of the static scan in front of the subject.
     // The moving body, hands and chair stay whole even in the webcam view.
     direction.subVectors(camera.position, target).setY(0).normalize();
     const backLeft = Math.min(1, Math.max(0, -direction.z*2)) * Math.min(1, Math.max(0, -direction.x*2));
-    const offset = .16 + .64 * backLeft;
+    const closeup = view === 'laptop' || view === 'fan';
+    const offset = closeup ? target.dot(direction) + (view === 'fan' ? .115 : .22) : .16 + .64 * backLeft;
+    const ceilingY = view === 'fan' ? (device.fan.position.y + .011) / scale : 10;
+    const keyMask = MathUtils.clamp((device.closedAngleDeg + 4 - device.displayedAngle) / 4,0,1);
     direction.applyAxisAngle(up, -scanAngle).multiplyScalar(scale);
-    if (cutDirection.value.distanceToSquared(direction) < 1e-7 && Math.abs(cutDepth.value-offset) < .001) return;
+    if (cutDirection.value.distanceToSquared(direction) < 1e-7 && Math.abs(cutDepth.value-offset) < .001
+      && ceiling.value === ceilingY && folded.value === keyMask) return;
     cutDirection.value.copy(direction);
     cutDepth.value = offset;
-    for (const panel of covers.children) panel.visible = panel.position.dot(direction) < offset;
+    ceiling.value = ceilingY;
+    folded.value = keyMask;
+    for (const panel of covers.children) panel.visible = view !== 'fan' && panel.position.dot(direction) < offset;
     room.updateVersion();
   }
   function dispose() {

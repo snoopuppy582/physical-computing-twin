@@ -5,11 +5,14 @@ import {projectEntryURL} from '../project-entry.mjs';
 const site = 'https://example.test/physical-computing-twin/';
 const route = suffix => projectEntryURL(site + suffix).slice(site.length);
 
-test('project home and workspace links keep their room and chosen panel', () => {
-  assert.equal(route(''), 'twin-control.html?view=workspace#room=moon-2026-proposal');
-  assert.equal(route('index.html#room=study-room'), 'twin-control.html?view=workspace#room=study-room');
-  assert.equal(route('?view=angle&room=study-room'), 'twin-control.html?view=angle#room=study-room');
-  assert.equal(route('?v=0133f20#room=moon-2026-proposal'), 'twin-control.html?view=workspace#room=moon-2026-proposal');
+test('home opens the twin viewer; explicit control links keep their room and selected tab', () => {
+  assert.equal(route(''), 'cooler.html#room=moon-2026-proposal');
+  assert.equal(route('?v=dc55dd0'), 'cooler.html#room=moon-2026-proposal');
+  assert.equal(route('index.html#room=study-room'), 'cooler.html#room=study-room');
+  for (const view of ['workspace', 'angle', 'cooling']) {
+    assert.equal(route('?view=' + view + '&room=study-room'), 'twin-control.html?view=' + view + '#room=study-room');
+  }
+  assert.equal(route('?v=0133f20#room=moon-2026-proposal'), 'cooler.html#room=moon-2026-proposal');
 });
 
 test('old root revisions reopen the original assignment', () => {
@@ -17,6 +20,7 @@ test('old root revisions reopen the original assignment', () => {
   assert.equal(route('?v=fbb1317'), 'week03.html');
   assert.equal(route('?v=9cfb0d1'), 'week03.html');
   assert.equal(route('?v=1011-q2'), 'flight.html?v=1011-q2');
+  assert.equal(route('?v=1db9b8a'), 'flight.html?v=1db9b8a');
 });
 
 test('flight sessions keep their MQTT modes and validated broker host', () => {

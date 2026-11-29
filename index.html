@@ -7,14 +7,14 @@
   <title>노트북 사용 환경 통합 관리 시스템</title>
   <link rel="icon" href="data:,">
   <script type="module">
-    import { projectEntryURL } from './project-entry.mjs';
+    import { projectEntryURL } from './project-entry.mjs?v=workspace-viewer';
     location.replace(projectEntryURL(location.href));
   </script>
 </head>
 <body>
   <main>
     <h1>노트북 사용 환경 통합 관리 시스템</h1>
-    <p><a href="twin-control.html?view=workspace">내 방과 자세</a> · <a href="twin-control.html?view=angle">화면 각도</a> · <a href="twin-control.html?view=cooling">냉각</a></p>
+    <p><a href="cooler.html">3D 트윈 보기</a> · <a href="twin-control.html?view=workspace">제어판 열기</a></p>
     <p><a href="flight.html">비행기 MQTT 실습</a></p>
   </main>
 </body>

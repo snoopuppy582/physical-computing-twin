@@ -1,12 +1,13 @@
-import { roomFromURL, pageURL, workspaceURL, STALE_MS } from './cooler-core.mjs?v=desk-room';
+import { roomFromURL, pageURL, STALE_MS } from './cooler-core.mjs?v=desk-room';
 import { connectCooler } from './cooler-mqtt.mjs';
 import { SAMPLE_URL, DEFAULT_THRESHOLD, RELEASE_MARGIN, liveTemperatures, automaticDuty, validThreshold } from './cooler-thermal.mjs';
+import { createWorkspaceSender } from './workspace-sync.mjs';
 
 const $ = id => document.getElementById(id);
 const room = roomFromURL(location.href);
 const viewerURL = pageURL(location.href, 'cooler.html', room);
 $('viewer-link').href = viewerURL;
-$('brand-link').href = workspaceURL(location.href, room);
+$('brand-link').href = viewerURL;
 $('room-label').textContent = room;
 history.replaceState(null, '', `${location.pathname}${location.search}#${new URLSearchParams({room})}`);
 
@@ -23,11 +24,31 @@ let mode = 'manual', manualDuty = 0, previousAutoDuty = null;
 let threshold = DEFAULT_THRESHOLD;
 let sample = null, sampling = false, sampleFailed = false;
 let pollTimer = null, activeFetch = null;
+let thermalSender = createWorkspaceSender(room, 'thermal');
+let lastSnapshot = '';
 
 try {
   const saved = Number(localStorage.getItem(thresholdKey));
   if (validThreshold(saved)) threshold = saved;
 } catch { /* Private browsing may disable storage. */ }
+
+// Keep each sensor's original measurement time. A live control window or an
+// MQTT heartbeat cannot make an old temperature reading current again.
+function publishThermal(fresh = liveTemperatures(sample)) {
+  if (!thermalSender) return;
+  const state = {
+    sampling, cpuC: fresh.cpu, cpuAt: fresh.cpu === null ? null : sample.cpuAt,
+    gpuC: fresh.gpu, gpuAt: fresh.gpu === null ? null : sample.gpuAt,
+    mode, threshold, requestedDuty: requested,
+    commandDuty: lastMessage?.duty ?? null, commandAt: lastMessage?.t ?? null
+  };
+  const key = JSON.stringify(state);
+  if (lastSnapshot === key) return;
+  lastSnapshot = key;
+  // Settings last for the lifetime of this control page; temperatures and
+  // commands carry independent expiry times interpreted by the viewer.
+  thermalSender.publish(state, {ttlMs: 0});
+}
 
 function showDuty(duty) {
   requested = duty;
@@ -44,6 +65,7 @@ function send() {
   lastSentAt = performance.now();
   $('sent-count').textContent = ++sent;
   $('send-state').textContent = '전송됨 · 수신 확인 중';
+  publishThermal();
 }
 
 function requestDuty(duty) {
@@ -91,6 +113,7 @@ function renderTemperatures() {
     detail.textContent = sample ? '최근 9초 동안 유효한 측정값이 없습니다.' : '이 노트북의 온도 수집기에 연결하고 있습니다.';
   }
   updateAutomatic(fresh);
+  publishThermal(fresh);
 }
 
 async function poll(firstRequest = false) {
@@ -202,6 +225,7 @@ $('threshold-slider').addEventListener('input', event => {
   threshold = Number(event.target.value);
   updateThreshold();
   updateAutomatic(liveTemperatures(sample));
+  publishThermal();
 });
 $('threshold-slider').addEventListener('change', () => {
   try { localStorage.setItem(thresholdKey, String(threshold)); } catch { /* Storage is optional. */ }
@@ -214,6 +238,7 @@ for (const input of modes) {
     updateControls(transport?.ready);
     if (mode === 'manual') requestDuty(manualDuty);
     else updateAutomatic(liveTemperatures(sample));
+    publishThermal();
   });
 }
 $('duty-slider').addEventListener('input', event => {
@@ -246,6 +271,9 @@ setInterval(() => {
 }, 500);
 
 window.addEventListener('pagehide', () => {
+  thermalSender?.close();
+  thermalSender = null;
+  lastSnapshot = '';
   setSampling(false);
   if (activated) transport?.command(0);
   transport?.close();
@@ -256,7 +284,14 @@ function openCoolingIfNeeded() {
   if (view !== 'workspace' && view !== 'angle' && !transport) connect();
 }
 window.addEventListener('dashboardviewchange', openCoolingIfNeeded);
-window.addEventListener('pageshow', openCoolingIfNeeded);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    thermalSender = createWorkspaceSender(room, 'thermal');
+    lastMessage = null;
+    renderTemperatures();
+  }
+  openCoolingIfNeeded();
+});
 updateThreshold();
 renderTemperatures();
 openCoolingIfNeeded();

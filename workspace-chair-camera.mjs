@@ -129,6 +129,7 @@ export function mountChairCamera(root, video, preview, events, onChairOffset) {
     if(!motion.reference || !roi) return null;
     observed=optics.track(gray,exclude);
     const reading=motion.observe(observed.ratio,faceSpan,angle,now);
+    if (reading.fresh) reading.observedAt = Date.now();
     lastFrame=reading;
     announce(reading.state,labels[reading.state] || '');
     if(reading.fresh) {

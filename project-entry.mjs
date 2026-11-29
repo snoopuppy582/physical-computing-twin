@@ -1,4 +1,4 @@
-import {roomFromURL, workspaceURL} from './cooler-core.mjs?v=desk-room';
+import {pageURL, roomFromURL, workspaceURL} from './cooler-core.mjs?v=desk-room';
 import {normalizeRoom as flightRoom} from './flight-core.mjs?v=1011-q2';
 import {viewerSession} from './flight-mqtt.mjs?v=1130-led';
 
@@ -7,6 +7,7 @@ const archivedAssignments = new Map([
   ['fbb1317', 'week03.html'], ['9cfb0d1', 'week03.html']
 ]);
 const views = new Set(['workspace', 'angle', 'cooling']);
+const flightRevisions = new Set(['7837f16', '1db9b8a', 'ecbaa2c', '3080e7d', 'a83a2c2']);
 
 /** Past LMS links used the site root for several different assignments. */
 export function projectEntryURL(href) {
@@ -20,9 +21,11 @@ export function projectEntryURL(href) {
   const version = source.searchParams.get('v');
   const flightLink = flightRoom(room) || ['emqx', 'cloud'].includes(params.get('broker')) || params.get('demo') === 'led';
   if (views.has(view)) return workspaceURL(href, roomFromURL(href), view);
-  if (room && !flightLink) return workspaceURL(href, roomFromURL(href));
+  if (room && !flightLink) return pageURL(href, 'cooler.html', roomFromURL(href));
   if (!flightLink && archivedAssignments.has(version)) return new URL(archivedAssignments.get(version), href).href;
-  if (!flightLink && !version) return workspaceURL(href, roomFromURL(href));
+  if (!flightLink && !flightRevisions.has(version) && !/^(?:1011|1130)-[\w-]+$/.test(version ?? '')) {
+    return pageURL(href, 'cooler.html', roomFromURL(href));
+  }
 
   const url = new URL('flight.html', href);
   const session = viewerSession(params.toString());

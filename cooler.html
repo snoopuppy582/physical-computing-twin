@@ -3,79 +3,98 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>노트북 사용 환경 통합 관리 시스템 | 책상 3D 장면</title>
-  <meta name="description" content="내 방을 스캔한 3D 장면에서 팬 설치 위치와 출력을 확인하고 화면 기울기와 앉은 자세를 살펴봅니다.">
+  <meta name="theme-color" content="#f4f6f2">
+  <title>내 방 디지털 트윈 | 노트북 사용 환경 통합 관리 시스템</title>
+  <meta name="description" content="스캔한 내 방에서 사람의 자세와 의자 위치, 노트북 화면의 움직임, 냉각 상태를 한눈에 봅니다.">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="cooler.css?v=desk-room">
+  <link rel="stylesheet" href="workspace-viewer.css?v=1">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
-<body class="system-viewer">
-  <header class="topbar">
-    <a class="brand" id="viewer-home" href="twin-control.html?view=workspace">
-      <span class="brand-symbol" aria-hidden="true">◈</span><span>내 책상<small>DESK TWIN</small></span>
-    </a>
-    <nav aria-label="냉각 제어판">
-      <a id="control-link" href="twin-control.html?view=cooling" target="_blank" rel="noopener">제어판 열기 <span aria-hidden="true">↗</span></a>
-      <span class="connection" id="connection" role="status"><i></i><span id="connection-label">장면 준비 중</span></span>
-    </nav>
+<body class="twin-viewer">
+  <header class="app-header">
+    <div class="header-inner">
+      <a id="viewer-home" class="app-name" href="cooler.html" aria-label="노트북 사용 환경 통합 관리 시스템 트윈 홈">
+        <span class="brand-mark" aria-hidden="true">◈</span>
+        <span>노트북 사용 환경 <span class="brand-tail">통합 관리 시스템</span></span>
+      </a>
+      <a id="control-link" class="control-link" href="twin-control.html?view=workspace" target="_blank" rel="noopener">제어판 열기 <span aria-hidden="true">↗</span></a>
+    </div>
   </header>
-  <main>
-    <div class="viewer-intro">
-      <h1>노트북 사용 환경 통합 관리 시스템</h1>
-      <nav class="module-nav" aria-label="사용 환경">
-        <a data-workspace-view="workspace" href="twin-control.html?view=workspace">내 방과 자세</a>
-        <a data-workspace-view="angle" href="twin-control.html?view=angle">화면 각도</a>
-        <a data-workspace-view="cooling" aria-current="location" href="twin-control.html?view=cooling">냉각</a>
-      </nav>
+  <main class="app-main">
+    <div class="page-heading">
+      <h1>내 방 디지털 트윈</h1>
+      <div class="link-status" role="status"><span id="link-state" class="status-chip">제어판 연결 대기</span></div>
     </div>
     <div class="viewer-layout">
-      <section class="scene-column" aria-labelledby="desk-title">
-        <div class="page-heading">
-          <h2 id="desk-title">책상 3D 장면</h2>
-          <a class="scene-switch" data-workspace-view="workspace" href="twin-control.html?view=workspace">내 방에서 자세 보기 <span aria-hidden="true">→</span></a>
+      <section class="scene-card" aria-labelledby="scene-heading">
+        <div class="scene-toolbar">
+          <h2 id="scene-heading">책상 장면</h2>
+          <div class="body-switch" role="group" aria-label="인체 표시">
+            <button type="button" data-body-mode="human" aria-pressed="true">3D 인체</button>
+            <button type="button" data-body-mode="skeleton" aria-pressed="false">스켈레톤</button>
+          </div>
         </div>
-        <div id="cooler-stage" class="stage">
-          <div class="stage-label"><span class="live-dot"></span>실제 팬 미연결</div>
-          <div id="fan-marker" class="fan-marker" hidden>팬 설치 위치</div>
-          <div class="view-buttons" aria-label="3D 시점">
-            <button id="view-overview" class="selected" aria-pressed="true" disabled>책상 보기</button>
-            <button id="view-fan" aria-pressed="false" disabled>팬 위치</button>
-            <button id="view-structure" aria-pressed="false" disabled>구조 보기</button>
-          </div>
-          <div id="scene-loading" class="loading" role="status">
-            <div>
-              <strong id="loading-label">책상 스캔을 여는 중입니다.</strong>
-              <progress id="loading-progress" max="100" value="0" aria-label="스캔 로딩 진행"></progress>
-              <p id="loading-detail"></p>
-              <button id="reload-scene" class="button primary" hidden>다시 불러오기</button>
-            </div>
-          </div>
-          <div class="stage-footer">
-            <span id="view-note">드래그로 회전 · 휠로 확대</span>
-            <button id="reset-view" class="text-button">시점 초기화</button>
-          </div>
+        <div class="scene-window">
+          <div id="human-model" class="scene-model" role="img" aria-label="내 방의 책상, 의자에 앉은 인체, 노트북과 냉각팬을 함께 보여 주는 3D 장면"></div>
+          <span class="scene-message" id="room-status" role="status">방 스캔을 불러오는 중</span>
+        </div>
+        <div class="camera-toolbar" role="group" aria-label="시점 선택">
+          <span class="toolbar-label">시점</span>
+          <button type="button" data-view="three-quarter" aria-pressed="true">책상 전체</button>
+          <button type="button" data-view="laptop" aria-pressed="false">노트북</button>
+          <button type="button" data-view="fan" aria-pressed="false">팬</button>
+          <button type="button" data-view="front" aria-pressed="false">정면</button>
+          <button type="button" data-view="side" aria-pressed="false">옆면</button>
+          <button type="button" data-view="mirror" aria-pressed="false">거울</button>
+        </div>
+        <div class="scene-foot">
+          <span id="scene-status" role="status">3D 인체를 불러오는 중</span>
+          <span>드래그로 회전 · 확대 및 축소</span>
         </div>
       </section>
-      <aside class="side-panel" aria-label="팬 상태">
-        <section class="card output-card">
-          <h2>가상 팬 출력</h2>
-          <div class="big-number"><span id="duty-value">0</span><small>%</small></div>
-          <div class="duty-track"><i id="duty-bar"></i></div>
-          <p id="signal-label" class="signal" role="status">제어판 입력 대기</p>
-          <dl class="detail-list">
-            <div><dt>받은 명령</dt><dd><span id="command-count">0</span>회</dd></div>
-            <div><dt>최근 수신</dt><dd id="last-command">—</dd></div>
-            <div><dt>연결 번호</dt><dd id="room-label"></dd></div>
-          </dl>
-          <a id="control-link-card" class="button primary" href="twin-control.html?view=cooling" target="_blank" rel="noopener">냉각 제어판 열기 ↗</a>
+      <aside class="telemetry" aria-label="현재 작업 환경">
+        <section class="telemetry-block angle-block" aria-labelledby="angle-title">
+          <div class="section-heading">
+            <h2 id="angle-title">노트북 화면</h2>
+            <span class="lid-state" aria-label="덮개 상태">덮개 <strong id="lid-status">수신 대기</strong></span>
+          </div>
+          <div class="angle-pair">
+            <div><span class="reading-label">현재 경사</span><strong class="angle-reading"><span id="angle-current">—</span><small>°</small></strong></div>
+            <div><span class="reading-label">저장한 경사</span><strong class="angle-reading reference"><span id="angle-reference">—</span><small>°</small></strong></div>
+          </div>
+          <div class="telemetry-row"><span>보드 LED</span><strong id="angle-led">연결 대기</strong></div>
         </section>
-        <div class="connection-foot"><span>MQTT 연결</span><button id="reconnect" class="text-button">다시 연결</button></div>
+        <section class="telemetry-block" aria-labelledby="pose-heading">
+          <h2 id="pose-heading">사람과 의자</h2>
+          <dl class="values">
+            <div><dt>상체</dt><dd id="pose-status">카메라 대기</dd></div>
+            <div><dt>의자 위치</dt><dd id="chair-status">—</dd></div>
+            <div><dt>작업 거리</dt><dd id="distance-status">—</dd></div>
+            <div><dt>마우스 손</dt><dd id="hand-status">—</dd></div>
+          </dl>
+        </section>
+        <section class="telemetry-block" aria-labelledby="thermal-title">
+          <div class="section-heading"><h2 id="thermal-title">온도와 냉각</h2><span class="hardware-label">실제 팬 미연결</span></div>
+          <div class="thermal-pair">
+            <div><span class="reading-label">CPU</span><strong><span id="cpu-temp">—</span><small> °C</small></strong></div>
+            <div><span class="reading-label">GPU</span><strong><span id="gpu-temp">—</span><small> °C</small></strong></div>
+          </div>
+          <div class="telemetry-row"><span>가상 팬 <small id="fan-setting" hidden></small></span><strong><span id="fan-duty">—</span>%</strong></div>
+          <p class="fan-signal" id="fan-status">제어판 입력 대기</p>
+        </section>
+        <section class="telemetry-block sound-block" aria-labelledby="sound-heading">
+          <h2 id="sound-heading">작업 소리</h2><span id="sound-status">—</span>
+        </section>
       </aside>
     </div>
+    <p class="connection-help" id="connection-help">센서를 연결하려면 같은 브라우저에서 제어판을 열어 두세요.</p>
   </main>
-  <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><a href="flight.html">비행기 MQTT 실습 ↗</a></footer>
-  <noscript>3D 장면을 보려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="cooler.js?v=desk-room"></script>
+  <footer class="app-footer">
+    <span>연결 번호 <code id="room-label">—</code></span>
+    <a href="flight.html">비행기와 ESP32 실습 <span aria-hidden="true">↗</span></a>
+  </footer>
+  <noscript>디지털 트윈을 보려면 JavaScript를 켜 주세요.</noscript>
+  <script type="module" src="workspace-viewer.mjs?v=1"></script>
 </body>
 </html>

@@ -9,6 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from sensors import read_temperatures
+from lid_sensor import read_lid
 from angle_gateway import AngleGateway, COMMAND_ID
 
 
@@ -69,7 +70,7 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
 
     def do_OPTIONS(self):
-        if not self.allowed_request(('/temperatures', '/angle', '/angle/reference'), origin_required=True):
+        if not self.allowed_request(('/temperatures', '/angle', '/angle/reference', '/lid'), origin_required=True):
             return
         method = 'POST' if self.path == '/angle/reference' else 'GET'
         if self.headers.get('Access-Control-Request-Method', method) != method:
@@ -82,9 +83,14 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if not self.allowed_request(('/temperatures', '/angle')):
+        if not self.allowed_request(('/temperatures', '/angle', '/lid')):
             return
-        data = self.server.temperatures() if self.path == '/temperatures' else self.server.angle.snapshot()
+        if self.path == '/lid':
+            data = read_lid()
+        elif self.path == '/angle':
+            data = self.server.angle.snapshot()
+        else:
+            data = self.server.temperatures()
         self.write_json(200, data)
 
     def do_POST(self):

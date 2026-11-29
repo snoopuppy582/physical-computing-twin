@@ -1,7 +1,8 @@
 import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from './vendor/three/addons/controls/OrbitControls.js';
-import { buildStudio } from './workspace-human-studio.mjs?v=3';
+import { buildStudio } from './workspace-human-studio.mjs?v=4';
+import { createDeskDevice } from './workspace-desk-device.mjs';
 import { armDirections } from './workspace-arm-retarget.mjs';
 import { createSkeletonView } from './workspace-skeleton.mjs';
 
@@ -139,7 +140,9 @@ const viewOffsets = {
   'three-quarter': [-2.55, 1.18, -1.50],
   side: [-3, .20, .03],
   front: [-.22, .78, 3.1],
-  mirror: [0, 0, 3.1]
+  mirror: [0, 0, 3.1],
+  laptop: [-.68, .45, -.95],
+  fan: [-.4, .69, -.45]
 };
 
 function disposeResources(scene) {
@@ -161,7 +164,10 @@ function disposeResources(scene) {
 export function mountHuman(container, {onStatus = () => {}, onRoomState = () => {}} = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
-  canvas.setAttribute('aria-label', '의자에 앉아 노트북을 사용하는 사람의 3D 모형');
+  canvas.setAttribute('aria-label', '내 책상의 사람, 의자, 노트북 화면과 냉각팬을 담은 3D 장면');
+  container.dataset.lidState = 'unknown';
+  container.dataset.screenState = 'unmeasured';
+  container.dataset.fanDuty = '0';
   const report = (state, message = '') => {
     container.dataset.humanState = state;
     onStatus({state, message});
@@ -173,7 +179,7 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
     report('error', '3D 장면을 열려면 브라우저에서 그래픽 가속을 켜 주세요.');
     container.dataset.roomState = 'fallback';
     onRoomState('fallback');
-    return {ready: Promise.resolve(false), setFrame(){}, setHand(){}, setView(){}, setChairOffset(){}, setBodyMode(){}, async setChairType(){return false;}, dispose(){}};
+    return {ready: Promise.resolve(false), setFrame(){}, setHand(){}, setView(){}, setChairOffset(){}, setBodyMode(){}, setLidState(){}, setScreenAngle(){}, setFanDuty(){}, async setChairType(){return false;}, dispose(){}};
   }
   container.append(canvas);
   report('loading', '인체 모델을 불러오는 중');
@@ -198,7 +204,9 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
   const fill = new THREE.DirectionalLight(0xecf5ff, 1.12);
   fill.position.set(2, 2.0, -2.0);
   scene.add(fill);
-  const studio = buildStudio(THREE, scene);
+  const device = createDeskDevice();
+  scene.add(device.root);
+  const studio = buildStudio(THREE, scene, device);
   const person = new THREE.Group();
   const scanAnchor = new THREE.Group();
   scene.add(person, scanAnchor);
@@ -212,10 +220,16 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
   controls.maxPolarAngle = Math.PI*.5;
   controls.minPolarAngle = Math.PI*.10;
   let disposed = false, raf = 0, rig = null, lastPoseTime = null, activeFrame = null, hand = 'right';
-  function render() {
+  let activeView = 'three-quarter', lastFanFrame = null, screenAngle = null, lidState = null;
+  function render(now) {
     raf = 0;
     if (disposed || !container.clientWidth || !container.clientHeight) return;
-    roomScan?.updateCutaway(camera, controls.target);
+    roomScan?.updateCutaway(camera, controls.target, activeView);
+    if (device.fanDuty > 0) {
+      if (lastFanFrame !== null) device.advance(Math.min(.1, (now - lastFanFrame) / 1000));
+      lastFanFrame = now;
+      invalidate();
+    }
     skeletonView?.update();
     renderer.render(scene,camera);
   }
@@ -226,7 +240,8 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h) return;
     const aspect = w/h;
-    const halfH = Math.max(.98, .94/aspect);
+    const halfH = activeView === 'laptop' ? Math.max(.22, .32/aspect)
+      : activeView === 'fan' ? Math.max(.105, .145/aspect) : Math.max(.98, .94/aspect);
     camera.left = -aspect*halfH;
     camera.right = aspect*halfH;
     camera.top = halfH; camera.bottom = -halfH;
@@ -235,16 +250,22 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
     invalidate();
   }
   function setView(name='three-quarter') {
-    container.dataset.cameraView = name;
-    const orientation = viewOffsets[name] || viewOffsets['three-quarter'];
+    activeView = Object.hasOwn(viewOffsets,name) ? name : 'three-quarter';
+    container.dataset.cameraView = activeView;
+    const orientation = viewOffsets[activeView];
+    if (activeView === 'laptop') controls.target.copy(device.hinge.position).y += .04;
+    else if (activeView === 'fan') controls.target.copy(device.fan.position);
+    else controls.target.set(0, .84, .22);
     // The camera mirror looks through the laptop lid toward the typist.
-    studio.lid.visible = name !== 'mirror';
+    device.hinge.visible = activeView !== 'mirror' && activeView !== 'fan';
+    person.visible = activeView !== 'fan';
+    studio.setFanCutaway(activeView === 'fan');
     camera.position.set(...orientation).add(controls.target);
     camera.zoom = 1;
     camera.updateProjectionMatrix();
-    controls.enableRotate = name !== 'mirror';
+    controls.enableRotate = activeView !== 'mirror';
     controls.update();
-    invalidate();
+    resize();
   }
   function updatePose(immediate=false) {
     if (!rig) return;
@@ -277,8 +298,8 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
   function ensureRoom() {
     if (roomLoad) return roomLoad;
     roomState('loading');
-    roomLoad = import('./workspace-room.mjs')
-      .then(module => module.loadWorkstationScan({renderer,onDirty:invalidate}))
+    roomLoad = import('./workspace-room.mjs?v=2')
+      .then(module => module.loadWorkstationScan({renderer,onDirty:invalidate,device}))
       .then(scan => {
         if (disposed) { scan.dispose(); return false; }
         roomScan = scan;
@@ -310,6 +331,10 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
     bodyMode = mode;
     container.dataset.bodyMode = mode;
     skeletonView?.setMode(mode);
+    invalidate();
+  }
+  function updateLid() {
+    device.setScreenAngle(lidState === 'closed' ? device.closedAngleDeg : screenAngle);
     invalidate();
   }
   applyChair();
@@ -345,6 +370,24 @@ export function mountHuman(container, {onStatus = () => {}, onRoomState = () => 
     setView,
     setChairType,
     setBodyMode,
+    setLidState(value) {
+      lidState = value === 'open' || value === 'closed' ? value : null;
+      container.dataset.lidState = lidState || 'unknown';
+      updateLid();
+    },
+    setScreenAngle(degrees) {
+      screenAngle = Number.isFinite(degrees) ? degrees : null;
+      container.dataset.screenState = screenAngle === null ? 'unmeasured' : 'live';
+      if (screenAngle === null) delete container.dataset.screenAngle;
+      else container.dataset.screenAngle = String(screenAngle);
+      updateLid();
+    },
+    setFanDuty(percent) {
+      device.setFanDuty(percent);
+      container.dataset.fanDuty = String(device.fanDuty);
+      if (!device.fanDuty) lastFanFrame = null;
+      invalidate();
+    },
     setChairOffset({x=0,z=0} = {}) {
       const nextX = clamp(Number(x)||0,-.25,.25), nextZ = clamp(Number(z)||0,-.25,.25);
       person.position.set(nextX,0,nextZ);
