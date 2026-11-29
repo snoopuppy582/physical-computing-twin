@@ -17,6 +17,11 @@ export function pageURL(href, page, room) {
   url.hash = new URLSearchParams({room: normalizeRoom(room) || DEFAULT_ROOM}).toString();
   return url.href;
 }
+export function workspaceURL(href, room, view = 'workspace') {
+  const url = new URL(pageURL(href, 'twin-control.html', room));
+  url.searchParams.set('view', view);
+  return url.href;
+}
 export function topics(room) {
   if (!normalizeRoom(room)) throw new Error('연결 번호를 확인해 주세요.');
   const base = `physical-computing-twin/snoopuppy582/cooler-v1/${room}`;

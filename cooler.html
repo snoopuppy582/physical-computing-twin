@@ -1,30 +1,81 @@
 <!doctype html>
-<html lang="ko"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>냉각 거치대 · 3D 트윈</title>
-<meta name="description" content="직접 스캔한 책상에 냉각팬 설치 구상을 배치하고 MQTT 제어판으로 가상 팬을 움직입니다.">
-<link rel="icon" href="data:,"><link rel="stylesheet" href="cooler.css?v=2">
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
-<script src="vendor/mqtt.min.js" defer></script>
-</head><body>
-<header class="topbar"><a class="brand" id="viewer-home" href="cooler.html"><span class="brand-symbol" aria-hidden="true">◈</span><span>냉각 거치대<small>3D DIGITAL TWIN</small></span></a><nav><a id="control-link" href="twin-control.html" target="_blank" rel="noopener">제어판 열기 <span aria-hidden="true">↗</span></a><span class="connection" id="connection" role="status"><i></i><span id="connection-label">장면 준비 중</span></span></nav></header>
-<main class="viewer-layout">
-<section class="scene-column" aria-label="냉각 거치대 3D 장면">
-<div class="page-heading"><div><p class="eyebrow">실제 책상 스캔 + 냉각팬 메시</p><h1>냉각팬 설치 구상</h1><p class="intro">내 책상에서 팬의 위치를 확인하고, 제어판으로 가상 팬을 움직여 보세요.</p></div><span class="badge">내 책상</span></div>
-<div id="cooler-stage" class="stage">
-<div class="stage-label"><span class="live-dot"></span> MQTT 시연 · 실제 팬 미연결</div>
-<div id="fan-marker" class="fan-marker" hidden>팬 설치 구상</div>
-<div class="view-buttons" aria-label="3D 시점"><button id="view-overview" class="selected" aria-pressed="true" disabled>책상 보기</button><button id="view-fan" aria-pressed="false" disabled>팬 위치</button><button id="view-structure" aria-pressed="false" disabled>구조 보기</button></div>
-<div id="scene-loading" class="loading" role="status"><div><strong id="loading-label">책상 스캔을 준비하고 있습니다.</strong><progress id="loading-progress" max="100" value="0" aria-label="스캔 로딩 진행"></progress><p id="loading-detail">처음 열 때는 잠시 걸릴 수 있습니다.</p><button id="reload-scene" class="button primary" hidden>다시 불러오기</button></div></div>
-<div class="stage-footer"><span id="view-note">드래그로 회전 · 휠로 확대</span><button id="reset-view" class="text-button">시점 초기화</button></div>
-</div>
-<div class="scene-caption"><p><strong>01 내 책상</strong><span>촬영 당시의 책상 배치</span></p><p><strong>02 팬과 고정부</strong><span>추가할 부품의 배치 구상</span></p><p><strong>03 가상 팬 회전</strong><span>MQTT 메시지로 제어</span></p></div>
-</section>
-<aside class="side-panel" aria-label="연결과 측정 상태">
-<section class="card output-card"><div class="section-kicker">VIRTUAL FAN</div><h2>가상 팬 출력</h2><div class="big-number"><span id="duty-value">0</span><small>%</small></div><div class="duty-track"><i id="duty-bar"></i></div><p id="signal-label" class="signal" role="status">제어판 입력 대기</p><dl class="detail-list"><div><dt>받은 명령</dt><dd><span id="command-count">0</span>회</dd></div><div><dt>최근 수신</dt><dd id="last-command">—</dd></div><div><dt>연결 번호</dt><dd id="room-label"></dd></div></dl><a id="control-link-card" class="button primary" href="twin-control.html" target="_blank" rel="noopener">제어판에서 출력 바꾸기 ↗</a></section>
-<section class="card measurements"><h2>실물 팬 회전수</h2><div class="measurement-grid"><div><strong>—<em>RPM</em></strong></div></div><p class="muted">CPU와 GPU 온도는 MSI에서 제어판을 열어 확인하세요.</p></section>
-<section class="connection-foot"><span>제어판 → EMQX → 3D 장면</span><button id="reconnect" class="text-button">다시 연결</button></section>
-</aside>
-</main><footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><span>고정부의 세부 치수는 하판 사진과 실측 후 조정합니다.</span></footer>
-<noscript>3D 장면을 보려면 JavaScript를 켜 주세요.</noscript><script type="module" src="cooler.js?v=2"></script>
-</body></html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>노트북 사용 환경 통합 관리 시스템 | 책상 3D 장면</title>
+  <meta name="description" content="내 방을 스캔한 3D 장면에서 팬 설치 위치와 출력을 확인하고 화면 기울기와 앉은 자세를 살펴봅니다.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="cooler.css?v=desk-room">
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
+  <script src="vendor/mqtt.min.js" defer></script>
+</head>
+<body class="system-viewer">
+  <header class="topbar">
+    <a class="brand" id="viewer-home" href="twin-control.html?view=workspace">
+      <span class="brand-symbol" aria-hidden="true">◈</span><span>내 책상<small>DESK TWIN</small></span>
+    </a>
+    <nav aria-label="냉각 제어판">
+      <a id="control-link" href="twin-control.html?view=cooling" target="_blank" rel="noopener">제어판 열기 <span aria-hidden="true">↗</span></a>
+      <span class="connection" id="connection" role="status"><i></i><span id="connection-label">장면 준비 중</span></span>
+    </nav>
+  </header>
+  <main>
+    <div class="viewer-intro">
+      <h1>노트북 사용 환경 통합 관리 시스템</h1>
+      <nav class="module-nav" aria-label="사용 환경">
+        <a data-workspace-view="workspace" href="twin-control.html?view=workspace">내 방과 자세</a>
+        <a data-workspace-view="angle" href="twin-control.html?view=angle">화면 각도</a>
+        <a data-workspace-view="cooling" aria-current="location" href="twin-control.html?view=cooling">냉각</a>
+      </nav>
+    </div>
+    <div class="viewer-layout">
+      <section class="scene-column" aria-labelledby="desk-title">
+        <div class="page-heading">
+          <h2 id="desk-title">책상 3D 장면</h2>
+          <a class="scene-switch" data-workspace-view="workspace" href="twin-control.html?view=workspace">내 방에서 자세 보기 <span aria-hidden="true">→</span></a>
+        </div>
+        <div id="cooler-stage" class="stage">
+          <div class="stage-label"><span class="live-dot"></span>실제 팬 미연결</div>
+          <div id="fan-marker" class="fan-marker" hidden>팬 설치 위치</div>
+          <div class="view-buttons" aria-label="3D 시점">
+            <button id="view-overview" class="selected" aria-pressed="true" disabled>책상 보기</button>
+            <button id="view-fan" aria-pressed="false" disabled>팬 위치</button>
+            <button id="view-structure" aria-pressed="false" disabled>구조 보기</button>
+          </div>
+          <div id="scene-loading" class="loading" role="status">
+            <div>
+              <strong id="loading-label">책상 스캔을 여는 중입니다.</strong>
+              <progress id="loading-progress" max="100" value="0" aria-label="스캔 로딩 진행"></progress>
+              <p id="loading-detail"></p>
+              <button id="reload-scene" class="button primary" hidden>다시 불러오기</button>
+            </div>
+          </div>
+          <div class="stage-footer">
+            <span id="view-note">드래그로 회전 · 휠로 확대</span>
+            <button id="reset-view" class="text-button">시점 초기화</button>
+          </div>
+        </div>
+      </section>
+      <aside class="side-panel" aria-label="팬 상태">
+        <section class="card output-card">
+          <h2>가상 팬 출력</h2>
+          <div class="big-number"><span id="duty-value">0</span><small>%</small></div>
+          <div class="duty-track"><i id="duty-bar"></i></div>
+          <p id="signal-label" class="signal" role="status">제어판 입력 대기</p>
+          <dl class="detail-list">
+            <div><dt>받은 명령</dt><dd><span id="command-count">0</span>회</dd></div>
+            <div><dt>최근 수신</dt><dd id="last-command">—</dd></div>
+            <div><dt>연결 번호</dt><dd id="room-label"></dd></div>
+          </dl>
+          <a id="control-link-card" class="button primary" href="twin-control.html?view=cooling" target="_blank" rel="noopener">냉각 제어판 열기 ↗</a>
+        </section>
+        <div class="connection-foot"><span>MQTT 연결</span><button id="reconnect" class="text-button">다시 연결</button></div>
+      </aside>
+    </div>
+  </main>
+  <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><a href="flight.html">비행기 MQTT 실습 ↗</a></footer>
+  <noscript>3D 장면을 보려면 JavaScript를 켜 주세요.</noscript>
+  <script type="module" src="cooler.js?v=desk-room"></script>
+</body>
+</html>

@@ -13,6 +13,7 @@ function updateSession(){
   $('phone-broker').textContent=BROKERS[session.broker].name;
   $('room-entry').hidden=Boolean(session.room);$('start-sensor').disabled=!session.room;
   $('phone-room').textContent=session.room?formatRoom(session.room):'QR로 연결해 주세요.';
+  $('flight-home').href=session.room?'flight.html#'+sessionHash(session.room,session.broker):'flight.html';
   if(session.room)history.replaceState(null,'',`${location.pathname}${location.search}#${sessionHash(session.room,session.broker)}`);
 }
 function manualRates(){return [+$('manual-pitch').value,+$('manual-yaw').value,+$('manual-roll').value];}

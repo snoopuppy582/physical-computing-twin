@@ -23,6 +23,7 @@ function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTi
 function syncSession(){
   const cloud=isCloud();
   const hash=sessionHash(session.room,session.broker)+(cloud&&session.host?'&host='+session.host:'')+(isLed()?'&demo=led':'');
+  $('flight-home').href='flight.html#'+hash;
   history.replaceState(null,'',`${location.pathname}${location.search}#${hash}`);
   if(!cloud)phoneRoom=session.room;
   if(!phoneRoom)phoneRoom=makeRoom();

@@ -1,8 +1,9 @@
 import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from './vendor/three/addons/controls/OrbitControls.js';
-import { buildStudio } from './workspace-human-studio.mjs?v=2';
+import { buildStudio } from './workspace-human-studio.mjs?v=3';
 import { armDirections } from './workspace-arm-retarget.mjs';
+import { createSkeletonView } from './workspace-skeleton.mjs';
 
 const asset = new URL('./assets/human/human.glb', import.meta.url).href;
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -94,7 +95,8 @@ function buildRig(model) {
     const hipLeft = trackedPoint(frame, 23), hipRight = trackedPoint(frame, 24);
     const earLeft = trackedPoint(frame, 7), earRight = trackedPoint(frame, 8);
     // Lower-body landmarks are often outside a laptop webcam. Keep the seated legs fixed.
-    // Only follow the torso when the two supporting hips and shoulders are actually visible.
+    // With seated hips outside the frame, the relative approach cue can still
+    // animate a small torso movement without claiming a measured spine angle.
     if (shoulderLeft && shoulderRight && hipLeft && hipRight) {
       const spine = shoulderLeft.clone().add(shoulderRight).sub(hipLeft).sub(hipRight);
       const lean = clamp(Math.atan2(spine.z, spine.y), -.25, .5);
@@ -102,6 +104,10 @@ function buildRig(model) {
       axisRotation(bones.Spine, vec(1,0,0), lean*.58);
       axisRotation(bones.Spine1, vec(1,0,0), lean*.42);
       axisRotation(bones.Spine1, vec(0,0,1), sway);
+    } else if (shoulderLeft && shoulderRight && Number.isFinite(frame?.leanCue)) {
+      const lean = clamp(frame.leanCue, -1, 1) * .32;
+      axisRotation(bones.Spine, vec(1,0,0), lean*.58);
+      axisRotation(bones.Spine1, vec(1,0,0), lean*.42);
     }
     if (shoulderLeft && shoulderRight) {
       const axis = shoulderLeft.clone().sub(shoulderRight);
@@ -130,7 +136,7 @@ function buildRig(model) {
 }
 
 const viewOffsets = {
-  'three-quarter': [-2.55, .96, 1.50],
+  'three-quarter': [-2.55, 1.18, -1.50],
   side: [-3, .20, .03],
   front: [-.22, .78, 3.1],
   mirror: [0, 0, 3.1]
@@ -152,7 +158,7 @@ function disposeResources(scene) {
   skeletons.forEach(skeleton => skeleton.dispose());
 }
 
-export function mountHuman(container, {onStatus = () => {}} = {}) {
+export function mountHuman(container, {onStatus = () => {}, onRoomState = () => {}} = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   canvas.setAttribute('aria-label', '의자에 앉아 노트북을 사용하는 사람의 3D 모형');
@@ -165,7 +171,9 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'low-power' });
   } catch {
     report('error', '3D 장면을 열려면 브라우저에서 그래픽 가속을 켜 주세요.');
-    return {ready: Promise.resolve(false), setFrame(){}, setHand(){}, setView(){}, setChairOffset(){}, async setChairType(){return false;}, dispose(){}};
+    container.dataset.roomState = 'fallback';
+    onRoomState('fallback');
+    return {ready: Promise.resolve(false), setFrame(){}, setHand(){}, setView(){}, setChairOffset(){}, setBodyMode(){}, async setChairType(){return false;}, dispose(){}};
   }
   container.append(canvas);
   report('loading', '인체 모델을 불러오는 중');
@@ -194,7 +202,7 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
   const person = new THREE.Group();
   const scanAnchor = new THREE.Group();
   scene.add(person, scanAnchor);
-  let scannedChair, scanLoad, requestedChair = 'model';
+  let roomScan, roomLoad, skeletonView, requestedChair = 'scan', bodyMode = 'human';
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .05, 35);
   const controls = new OrbitControls(camera, canvas);
   controls.target.set(0, .84, .22);
@@ -207,6 +215,8 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
   function render() {
     raf = 0;
     if (disposed || !container.clientWidth || !container.clientHeight) return;
+    roomScan?.updateCutaway(camera, controls.target);
+    skeletonView?.update();
     renderer.render(scene,camera);
   }
   function invalidate() {
@@ -225,6 +235,7 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     invalidate();
   }
   function setView(name='three-quarter') {
+    container.dataset.cameraView = name;
     const orientation = viewOffsets[name] || viewOffsets['three-quarter'];
     // The camera mirror looks through the laptop lid toward the typist.
     studio.lid.visible = name !== 'mirror';
@@ -249,26 +260,61 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     lastPoseTime = activeFrame ? now : null;
     invalidate();
   }
+  function applyChair() {
+    const useScan = !!roomScan && requestedChair === 'scan';
+    studio.chair.visible = !useScan;
+    // Shadows are already present in the scan. Only the modeled props need
+    // the extra shadow rendering pass.
+    renderer.shadowMap.enabled = !useScan;
+    if (roomScan) roomScan.chair.visible = useScan;
+    container.dataset.chairType = useScan ? 'scan' : 'model';
+    invalidate();
+  }
+  function roomState(state) {
+    container.dataset.roomState = state;
+    onRoomState(state);
+  }
+  function ensureRoom() {
+    if (roomLoad) return roomLoad;
+    roomState('loading');
+    roomLoad = import('./workspace-room.mjs')
+      .then(module => module.loadWorkstationScan({renderer,onDirty:invalidate}))
+      .then(scan => {
+        if (disposed) { scan.dispose(); return false; }
+        roomScan = scan;
+        scene.add(scan.fixed, scan.spark);
+        scanAnchor.add(scan.chair);
+        studio.setRoomVisible(false);
+        applyChair();
+        roomState('ready');
+        return true;
+      }).catch(() => {
+        if (!disposed) {
+          roomLoad = null;
+          applyChair();
+          roomState('fallback');
+        }
+        return false;
+      });
+    return roomLoad;
+  }
   async function setChairType(type) {
     if (disposed || !['scan','model'].includes(type)) return false;
     requestedChair = type;
-    if (type === 'scan' && !scannedChair) {
-      scanLoad ??= import('./workspace-scan-chair.mjs')
-        .then(module => module.loadScannedChair({renderer,scene,onDirty:invalidate}))
-        .then(chair => {
-          if (disposed) { chair.dispose(); return false; }
-          scannedChair = chair;
-          scannedChair.object.visible = requestedChair === 'scan';
-          scanAnchor.add(scannedChair.object);
-          return true;
-        }).catch(() => { scanLoad = null; return false; });
-      if (!await scanLoad || disposed || requestedChair !== type) return false;
-    }
-    studio.chair.visible = type === 'model';
-    if (scannedChair) scannedChair.object.visible = type === 'scan';
-    invalidate();
-    return true;
+    applyChair();
+    if (type === 'scan' && !roomScan && !await ensureRoom()) return false;
+    return !disposed && requestedChair === type;
   }
+  function setBodyMode(mode) {
+    if (!['human','skeleton'].includes(mode)) return;
+    bodyMode = mode;
+    container.dataset.bodyMode = mode;
+    skeletonView?.setMode(mode);
+    invalidate();
+  }
+  applyChair();
+  setBodyMode('human');
+  ensureRoom();
   setView();
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -278,6 +324,8 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     if (disposed) { disposeResources(gltf.scene); return false; }
     person.add(gltf.scene);
     rig = buildRig(gltf.scene);
+    skeletonView = createSkeletonView(gltf.scene, person);
+    skeletonView.setMode(bodyMode);
     updatePose(true);
     report('ready');
     return true;
@@ -296,6 +344,7 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
     },
     setView,
     setChairType,
+    setBodyMode,
     setChairOffset({x=0,z=0} = {}) {
       const nextX = clamp(Number(x)||0,-.25,.25), nextZ = clamp(Number(z)||0,-.25,.25);
       person.position.set(nextX,0,nextZ);
@@ -308,10 +357,8 @@ export function mountHuman(container, {onStatus = () => {}} = {}) {
       cancelAnimationFrame(raf);
       observer.disconnect();
       controls.dispose();
-      if (scannedChair) {
-        scanAnchor.remove(scannedChair.object);
-        scannedChair.dispose();
-      }
+      roomScan?.dispose();
+      skeletonView?.dispose();
       disposeResources(scene);
       key.shadow.dispose();
       renderer.dispose();

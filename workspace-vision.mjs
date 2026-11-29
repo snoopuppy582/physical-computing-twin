@@ -1,4 +1,6 @@
 import {armJoints, isArmPointDetected, isArmPointVisible} from './workspace-arm-landmarks.mjs';
+import {mountChairCamera} from './workspace-chair-camera.mjs';
+import {seatedLeanCue} from './workspace-seated-lean.mjs';
 
 const MODEL_DIR = new URL('./vendor/pose/', import.meta.url);
 const REFERENCE_KEY = 'workstation.camera.reference.v1';
@@ -174,7 +176,7 @@ function sameSetup(ref, gate, aspect, cameraId) {
 }
 
 export function mountVision(container, {
-  getAngleState = () => null, onPose = () => {}, onHandChange = () => {}, onCameraChange = () => {}, initialHand = 'right'
+  getAngleState = () => null, onPose = () => {}, onHandChange = () => {}, onCameraChange = () => {}, onChairOffset = () => {}, initialHand = 'right'
 } = {}) {
   container.innerHTML = `
     <section class="wv-card" aria-label="웹캠 자세 추적">
@@ -185,6 +187,7 @@ export function mountVision(container, {
           <div class="wv-plot">
             <video data-vision="video" muted playsinline aria-label="내 웹캠 거울 영상"></video>
             <canvas data-vision="canvas" width="640" height="480" aria-label="영상 위에 표시한 얼굴과 양팔 인식점"></canvas>
+            <span class="wv-chair-bounds" data-vision="chair-bounds" hidden></span>
           </div>
         </div>
         <div class="wv-tracking" data-vision="tracking" hidden>
@@ -209,6 +212,16 @@ export function mountVision(container, {
         <label class="wv-fixed"><input type="checkbox" data-vision="fixed">IMU 없이 화면 각도를 고정하고 사용</label>
         <button type="button" data-vision="save" disabled>작업 거리 기준 저장</button>
         <button type="button" data-vision="clear" class="wv-clear" hidden>저장한 기준 지우기</button>
+        <div class="wv-chair" data-vision="chair-region" data-state="off" data-offset-z="">
+          <label class="wv-fixed"><input type="checkbox" data-vision="chair-enabled">의자 앞뒤 이동 추적</label>
+          <div class="wv-chair-detail" data-vision="chair-detail" hidden>
+            <p>카메라를 고정하고, 등받이에서 몸에 가리지 않는 무늬나 모서리를 선택하세요. 드래그하면 범위를 바꿀 수 있어요.</p>
+            <span data-vision="chair-state" role="status">카메라를 먼저 켜세요.</span>
+            <span data-vision="chair-distance"></span>
+            <button type="button" data-vision="chair-save" disabled>현재 의자 위치 저장</button>
+            <button type="button" data-vision="chair-choice" class="wv-clear" hidden>의자 부분 다시 선택</button>
+          </div>
+        </div>
       </div>
     </section>`;
   const el = key => container.querySelector(`[data-vision="${key}"]`);
@@ -216,6 +229,7 @@ export function mountVision(container, {
   const ctx = ui.canvas.getContext('2d');
   const video = ui.video;
   const events = new AbortController();
+  const chair = mountChairCamera(container, video, ui.preview, events, onChairOffset);
   let generation = 0, active = false, loaded = false, stream, detector, timer, reference = null;
   let aspect = 4/3, points = null, samples = [], near = {}, sampleTime = null, setupKey = '', cameraId = '';
   let lastFrame = null, frameAt = null;
@@ -269,18 +283,19 @@ export function mountVision(container, {
     video.pause(); video.srcObject = null;
     detector?.close(); detector = null;
     points=null; setupKey = ''; cameraId = '';
-    frameAt=null; feedPose(null); resetWindow(); draw(); onCameraChange(false);
+    frameAt=null; chair.reset(); feedPose(null); resetWindow(); draw(); onCameraChange(false);
     ui.preview.hidden = ui.tracking.hidden = true;
     ui.start.textContent='카메라 켜기'; status('카메라 꺼짐',message);
   }
   function gateNow() { return angleGate(getAngleState(), ui.fixed.checked); }
   function sample(result, now) {
     const measured = measurePose(result.landmarks, aspect);
+    const chairReading = chair.sample(result.landmarks, measured.span, getAngleState(), now);
     frameAt = now;
     const landmarks = result.landmarks?.length === 1 ? result.landmarks[0] : null;
     const hasAnchor = landmarks && (isArmPointVisible(landmarks[11]) || isArmPointVisible(landmarks[12]) ||
       (visible(landmarks[0]) && visible(landmarks[2]) && visible(landmarks[5])));
-    feedPose(hasAnchor ? {landmarks, worldLandmarks:result.worldLandmarks?.[0] ?? [], aspect} : null);
+    feedPose(hasAnchor ? {landmarks, worldLandmarks:result.worldLandmarks?.[0] ?? [], aspect, leanCue:seatedLeanCue(chairReading)} : null);
     showTracking(result.landmarks?.length ?? 0);
     const gate = gateNow();
     const key = gate.mode ?? '';
@@ -331,7 +346,7 @@ export function mountVision(container, {
         }
         catch { stop('윤곽을 읽지 못했습니다. 카메라를 다시 켜 주세요.'); return; }
       } else if (frameAt !== null && performance.now()-frameAt > FRESH_FRAME_MS) {
-        frameAt=null; feedPose(null); showTracking(0); resetWindow(); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
+        frameAt=null; chair.unavailable(); feedPose(null); showTracking(0); resetWindow(); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
       }
       // Include inference time in the target period and leave slow devices time to render.
       timer=setTimeout(run,Math.max(16, FRAME_INTERVAL_MS - (performance.now() - started)));

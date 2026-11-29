@@ -1,4 +1,4 @@
-import { roomFromURL, pageURL, STALE_MS } from './cooler-core.mjs';
+import { roomFromURL, pageURL, workspaceURL, STALE_MS } from './cooler-core.mjs?v=desk-room';
 import { connectCooler } from './cooler-mqtt.mjs';
 import { SAMPLE_URL, DEFAULT_THRESHOLD, RELEASE_MARGIN, liveTemperatures, automaticDuty, validThreshold } from './cooler-thermal.mjs';
 
@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 const room = roomFromURL(location.href);
 const viewerURL = pageURL(location.href, 'cooler.html', room);
 $('viewer-link').href = viewerURL;
-$('brand-link').href = viewerURL;
+$('brand-link').href = workspaceURL(location.href, room);
 $('room-label').textContent = room;
 history.replaceState(null, '', `${location.pathname}${location.search}#${new URLSearchParams({room})}`);
 
@@ -247,10 +247,16 @@ setInterval(() => {
 
 window.addEventListener('pagehide', () => {
   setSampling(false);
-  transport?.command(0);
+  if (activated) transport?.command(0);
   transport?.close();
+  transport = null;
 });
-window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
+function openCoolingIfNeeded() {
+  const view = new URL(location.href).searchParams.get('view');
+  if (view !== 'workspace' && view !== 'angle' && !transport) connect();
+}
+window.addEventListener('dashboardviewchange', openCoolingIfNeeded);
+window.addEventListener('pageshow', openCoolingIfNeeded);
 updateThreshold();
 renderTemperatures();
-connect();
+openCoolingIfNeeded();

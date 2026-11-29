@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {roomFromURL, pageURL, STALE_MS} from './cooler-core.mjs';
+import {roomFromURL, workspaceURL, STALE_MS} from './cooler-core.mjs?v=desk-room';
 import {connectCooler} from './cooler-mqtt.mjs';
 import {validateSceneManifest} from './cooler-scene.mjs';
 
 const $ = id => document.getElementById(id);
 const room = roomFromURL(location.href);
-const controlURL = pageURL(location.href, 'twin-control.html', room);
+const controlURL = workspaceURL(location.href, room, 'cooling');
 for (const id of ['control-link', 'control-link-card']) $(id).href = controlURL;
 $('room-label').textContent = room;
-$('viewer-home').href = pageURL(location.href, 'cooler.html', room);
+$('viewer-home').href = workspaceURL(location.href, room);
+for (const link of document.querySelectorAll('[data-workspace-view]')) {
+  link.href = workspaceURL(location.href, room, link.dataset.workspaceView);
+}
 history.replaceState(null, '', `${location.pathname}${location.search}#${new URLSearchParams({room})}`);
 
 let transport = null, targetDuty = 0, currentDuty = 0, lastCommandAt = 0, count = 0, ack = null;

@@ -26,7 +26,9 @@ let hand = 'right';
 let view = 'three-quarter';
 let chosenView = null;
 let cameraActive = false;
-let chairType = 'model';
+let chairType = 'scan';
+let bodyMode = 'human';
+let trackedChairZ = null;
 let angleAPI = null;
 let displayedAngles = '';
 
@@ -213,8 +215,13 @@ function reflectPose() {
 function moveChair() {
   const slider = $('chair-position');
   const value = Number(slider.value);
+  const automatic = Number.isFinite(trackedChairZ);
+  const z = Math.min(.25, Math.max(-.25, -value / 100 + (trackedChairZ ?? 0)));
+  slider.disabled = automatic;
+  $('human-model').dataset.chairSource = automatic ? 'camera' : 'manual';
+  $('human-model').dataset.chairZ = z.toFixed(3);
   slider.setAttribute('aria-valuetext', value === 0 ? '가운데' : (value > 0 ? '뒤로 ' : '앞으로 ') + Math.abs(value) + '단계');
-  human?.setChairOffset({x: 0, z: -value / 100});
+  human?.setChairOffset({x: 0, z});
 }
 
 async function selectChair(type) {
@@ -232,6 +239,7 @@ async function selectChair(type) {
     message.hidden = true;
   } catch {
     if (scene !== human) return;
+    chairType = $('human-model').dataset.chairType || 'model';
     control.value = chairType;
     message.textContent = '의자 스캔을 열지 못했습니다. 다시 선택해 주세요.';
     message.hidden = false;
@@ -249,6 +257,18 @@ function selectView(next) {
   }
 }
 
+function selectBodyMode(next) {
+  bodyMode = next;
+  $('human-model').dataset.bodyMode = next;
+  human?.setBodyMode(next);
+  for (const button of document.querySelectorAll('button[data-body-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.bodyMode === next));
+  }
+}
+for (const button of document.querySelectorAll('button[data-body-mode]')) {
+  button.addEventListener('click', () => selectBodyMode(button.dataset.bodyMode));
+}
+
 for (const button of document.querySelectorAll('[data-human-view]')) {
   button.addEventListener('click', () => {
     chosenView = button.dataset.humanView;
@@ -263,9 +283,17 @@ async function mountPosture(token) {
   const current = () => token === visionGeneration && activeView === 'workspace';
   humanState('loading', '3D 모형 불러오는 중');
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=5');
+    const {mountHuman} = await import('./workspace-human.mjs?v=6');
     if (!current()) return;
     human = mountHuman($('human-model'), {
+      onRoomState(state) {
+        if (!current()) return;
+        const message = $('room-message');
+        message.hidden = state === 'ready';
+        if (!message.hidden) message.textContent = state === 'loading'
+          ? '내 방 스캔을 불러오는 중입니다.'
+          : '방 스캔을 열지 못했습니다.';
+      },
       onStatus({state, message}) {
         if (!current()) return;
         humanReady = state === 'ready';
@@ -274,25 +302,22 @@ async function mountPosture(token) {
       }
     });
     human.setHand(hand);
+    selectBodyMode(bodyMode);
     selectView(view);
     moveChair();
     await human.ready;
     if (!current() || !humanReady) return;
-    $('chair-type').disabled = false;
-    if (chairType === 'scan') {
-      chairType = 'model';
-      $('chair-type').value = 'scan';
-      selectChair('scan');
-    }
+    $('chair-type').value = chairType;
+    await selectChair(chairType);
   } catch {
     if (current()) humanState('error', '3D 모형을 열지 못했습니다');
   }
 }
 
-async function mountWorkspace() {
+function mountAngle() {
   if (!initializeModel) {
     initializeModel = import('./workspace-model.mjs').then(({mountScreenModel}) => {
-      if (activeView !== 'workspace') { initializeModel = null; return; }
+      if (activeView !== 'angle') { initializeModel = null; return; }
       model = mountScreenModel($('screen-model'));
       displayedAngles = 'not-rendered';
       renderAngle();
@@ -308,15 +333,21 @@ async function mountWorkspace() {
     if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
     if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;
   }).catch(() => {});
-
+}
+async function mountWorkspace() {
   const token = ++visionGeneration;
   mountPosture(token);
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=5');
+    const {mountVision} = await import('./workspace-vision.mjs?v=6');
     if (token !== visionGeneration || activeView !== 'workspace') return;
     visionDisposer = mountVision($('vision-panel'), {
       getAngleState: angleForCamera,
       initialHand: hand,
+      onChairOffset(z) {
+        if (token !== visionGeneration) return;
+        trackedChairZ = Number.isFinite(z) ? z : null;
+        moveChair();
+      },
       onPose(next) {
         if (token !== visionGeneration) return;
         frame = next;
@@ -330,7 +361,7 @@ async function mountWorkspace() {
       onCameraChange(active) {
         if (token !== visionGeneration) return;
         cameraActive = active;
-        if (!chosenView) selectView(active ? 'mirror' : 'three-quarter');
+        if (!chosenView) selectView('three-quarter');
         write('human-camera-toggle', active ? '카메라 끄기' : '카메라 켜기');
         reflectPose();
       }
@@ -355,6 +386,10 @@ function unmountVision() {
   human?.dispose();
   human = null;
   humanReady = false;
+  trackedChairZ = null;
+  moveChair();
+  delete $('human-model').dataset.roomState;
+  $('room-message').hidden = true;
   frame = null;
   cameraActive = false;
   if (!chosenView) selectView('three-quarter');
@@ -362,27 +397,28 @@ function unmountVision() {
 
 function updateRoute() {
   const url = new URL(location.href);
-  const next = url.searchParams.get('view') === 'workspace' ? 'workspace' : 'cooling';
-  for (const key of ['cooling', 'workspace']) {
+  const requested = url.searchParams.get('view');
+  const next = ['workspace','angle'].includes(requested) ? requested : 'cooling';
+  for (const key of ['workspace', 'angle','cooling']) {
     const tab = $(key + '-tab');
     const target = new URL(url);
     if (key === 'cooling') target.searchParams.delete('view');
-    else target.searchParams.set('view', 'workspace');
+    else target.searchParams.set('view', key);
     tab.href = target.href;
     if (key === next) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
   if (activeView === next) return;
+  if (activeView === 'workspace') unmountVision();
   activeView = next;
-  const workspace = next === 'workspace';
-  $('workspace-panel').hidden = !workspace;
-  $('cooling-panel').hidden = workspace;
-  $('connection').hidden = workspace;
-  if (workspace) { renderAngle(); mountWorkspace(); }
-  else unmountVision();
+  for (const key of ['workspace', 'angle', 'cooling']) $(key + '-panel').hidden = next !== key;
+  $('connection').hidden = next !== 'cooling';
+  window.dispatchEvent(new Event('dashboardviewchange'));
+  if (next === 'workspace') mountWorkspace();
+  if (next === 'angle') { renderAngle(); mountAngle(); }
 }
 
-for (const id of ['workspace-tab', 'cooling-tab']) {
+for (const id of ['workspace-tab', 'angle-tab', 'cooling-tab']) {
   $(id).addEventListener('click', event => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -407,6 +443,6 @@ setInterval(() => {
     notice = '보드의 응답을 확인하지 못했습니다. 연결 상태를 확인하세요.';
     clearNoticeLater(generation);
   }
-  if (activeView === 'workspace') renderAngle();
+  if (activeView === 'angle') renderAngle();
 }, 500);
 updateRoute();

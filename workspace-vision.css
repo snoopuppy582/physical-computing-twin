@@ -31,8 +31,18 @@
 .wv-tools .wv-clear{justify-self:start;color:#506861;min-height:30px;padding:3px 0;border:0;background:transparent;text-decoration:underline;text-underline-offset:3px;font-size:.8rem}
 .wv-fixed{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:.82rem;color:#425a51}
 .wv-fixed input{accent-color:#236b5e;flex-shrink:0}
+.wv-chair{border-top:1px solid var(--line,#dde4df);padding-top:5px}
+.wv-chair-detail{display:grid;gap:5px;min-width:0;color:#354d42;font-size:12px}
+.wv-chair-detail p{margin:2px 0;line-height:1.5;word-break:keep-all}
+.wv-chair-detail [data-vision="chair-state"]{font-weight:650}
+.wv-chair-detail [data-vision="chair-distance"]{font-variant-numeric:tabular-nums}
+.wv-chair-detail [data-vision="chair-distance"]:empty{display:none}
+.wv-chair-bounds{position:absolute;box-sizing:border-box;border:2px solid #ffce56;box-shadow:0 0 0 1px #1b241c;pointer-events:none}
+.wv-chair-bounds[data-state="tracking"]{border-color:#70ecc8}
+.wv-chair-pick{cursor:crosshair;touch-action:none}
 @media(max-width:760px){
   .posture-card{position:relative}
   .posture-card .wv-preview{position:absolute;z-index:2;top:clamp(241px,64vw,345px);right:10px;width:clamp(106px,31vw,158px);pointer-events:none}
   .posture-card .wv-preview .wv-plot{border:2px solid #fff;box-shadow:0 2px 9px #22332c45}
+  .posture-card .wv-preview.wv-chair-pick{position:static;width:auto;pointer-events:auto}
 }

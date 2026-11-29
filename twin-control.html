@@ -7,16 +7,16 @@
   <meta name="description" content="노트북 온도와 화면 기울기를 확인하고, 앉은 자세와 마우스 쪽 손목을 3D로 살펴봅니다.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
-  <link rel="stylesheet" href="workspace-panel.css?v=5">
-  <link rel="stylesheet" href="workspace-vision.css?v=5">
+  <link rel="stylesheet" href="workspace-panel.css?v=6">
+  <link rel="stylesheet" href="workspace-vision.css?v=6">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" id="brand-link" href="cooler.html"><span class="brand-symbol" aria-hidden="true">◈</span><span>내 책상<small>DESK TWIN</small></span></a>
+    <a class="brand" id="brand-link" href="twin-control.html?view=workspace"><span class="brand-symbol" aria-hidden="true">◈</span><span>내 책상<small>DESK TWIN</small></span></a>
     <nav>
-      <a id="viewer-link" href="cooler.html" target="_blank" rel="noopener">책상 3D 장면 열기 ↗</a>
+      <a id="viewer-link" href="cooler.html" target="_blank" rel="noopener">냉각팬 설치 위치 ↗</a>
       <span class="connection" id="connection" role="status"><i></i><span id="connection-label">MQTT 연결 중</span></span>
     </nav>
   </header>
@@ -25,8 +25,9 @@
     <header class="dashboard-heading">
       <h1>노트북 사용 환경 통합 관리 시스템</h1>
       <nav class="dashboard-nav" aria-label="제어판 보기">
+        <a id="workspace-tab" href="twin-control.html?view=workspace">내 방과 자세</a>
+        <a id="angle-tab" href="twin-control.html?view=angle">화면 각도</a>
         <a id="cooling-tab" href="twin-control.html" aria-current="page">냉각</a>
-        <a id="workspace-tab" href="twin-control.html?view=workspace">작업 환경</a>
       </nav>
     </header>
     <div id="cooling-panel">
@@ -89,12 +90,17 @@
       <section class="posture-card" aria-labelledby="posture-title">
         <div class="posture-stage">
           <header class="posture-header">
-            <h2 id="posture-title">앉은 자세</h2>
+            <h2 id="posture-title">내 방의 디지털 트윈</h2>
             <span id="human-status" data-state="loading" role="status">3D 모형 불러오는 중</span>
             <button id="human-camera-toggle" class="posture-mobile-camera" type="button" disabled>카메라 켜기</button>
           </header>
-          <div id="human-model" class="human-model" aria-label="의자에 앉은 사람의 3D 모형"></div>
+          <div id="human-model" class="human-model" data-body-mode="human" aria-label="내 방 책상과 의자에 앉은 사람의 3D 장면"></div>
+          <p class="chair-message" id="room-message" role="status" hidden></p>
           <div class="posture-controls">
+            <div class="posture-views body-modes" role="group" aria-label="사람 표시">
+              <button type="button" data-body-mode="human" aria-pressed="true">3D 인체</button>
+              <button type="button" data-body-mode="skeleton" aria-pressed="false">스켈레톤</button>
+            </div>
             <div class="posture-views" role="group" aria-label="3D 모형 시점">
               <button type="button" data-human-view="three-quarter" aria-pressed="true">사선</button>
               <button type="button" data-human-view="mirror" aria-pressed="false">거울</button>
@@ -102,8 +108,8 @@
               <button type="button" data-human-view="side" aria-pressed="false">옆면</button>
             </div>
             <select id="chair-type" aria-label="의자 종류" disabled>
+              <option value="scan" selected>실제 의자 스캔</option>
               <option value="model">모델 의자</option>
-              <option value="scan">실제 의자 스캔</option>
             </select>
             <label class="chair-position" for="chair-position">
               <span>의자 수동 배치</span>
@@ -115,6 +121,8 @@
         </div>
         <div id="vision-panel" class="workspace-vision-slot" aria-label="웹캠과 마우스 손"></div>
       </section>
+    </div>
+    <div id="angle-panel" hidden>
       <section class="angle-card" aria-labelledby="angle-title">
         <div class="angle-main">
           <div class="angle-header">
@@ -151,9 +159,9 @@
       </section>
     </div>
   </main>
-  <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><span>EMQX · WebSocket MQTT</span></footer>
+  <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><a href="flight.html">비행기와 ESP32 실습</a></footer>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="cooler-control.js?v=thermal2"></script>
-  <script type="module" src="workspace-panel.mjs?v=5"></script>
+  <script type="module" src="cooler-control.js?v=thermal3"></script>
+  <script type="module" src="workspace-panel.mjs?v=6"></script>
 </body>
 </html>
