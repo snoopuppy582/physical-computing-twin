@@ -40,6 +40,7 @@ class AngleBridgeTests(unittest.TestCase):
         self.assertEqual(gateway.sample['angleDeg'], -88.2)
         packet(dict(self.sample, seq=3, angle=17))
         self.assertEqual(gateway.sample['angleDeg'], 17)
+        self.assertEqual((gateway.sample['device'], gateway.sample['seq']), ('esp32-session', 3))
 
 
 if __name__ == '__main__':

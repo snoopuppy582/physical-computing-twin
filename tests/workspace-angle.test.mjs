@@ -11,6 +11,11 @@ function packet(t) {
 test('valid zero degrees and a missing reference stay distinct; deny stale or invalid data', () => {
   const now = Date.now(), raw = packet(now);
   const sample = readAnglePacket(raw, now);
+  assert.equal(sample.device, raw.device);
+  assert.equal(sample.seq, 0);
+  const {device, seq, ...oldBridgeSample} = sample;
+  assert.deepEqual(normalizeAngle(oldBridgeSample, now), oldBridgeSample);
+  assert.equal(normalizeAngle({...oldBridgeSample, device}, now), null);
   assert.equal(sample.angleDeg, 0);
   assert.equal(sample.referenceDeg, null);
   const missing = readAnglePacket({...raw, angle: null}, now);

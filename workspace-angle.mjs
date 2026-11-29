@@ -16,15 +16,23 @@ export function normalizeAngle(raw, now = Date.now()) {
       typeof raw.matched !== 'boolean' || typeof raw.stable !== 'boolean' ||
       !['environment', 'flight', 'none'].includes(raw.ledOwner) || typeof raw.ledGreen !== 'boolean') return null;
   const measured = raw.angleDeg !== null;
-  return {at: raw.at, angleDeg: raw.angleDeg, referenceDeg: raw.referenceDeg, matched: measured && raw.matched,
+  const sample = {at: raw.at, angleDeg: raw.angleDeg, referenceDeg: raw.referenceDeg, matched: measured && raw.matched,
     stable: measured && raw.stable, ledOwner: raw.ledOwner, ledGreen: measured && raw.ledOwner === 'environment' && raw.ledGreen,
     ack: typeof raw.ack === 'string' ? raw.ack : null, result: outcomes.includes(raw.result) ? raw.result : null};
+  // Older versions of the local bridge omit the board session and frame number.
+  if (raw.device !== undefined || raw.seq !== undefined) {
+    if (typeof raw.device !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(raw.device) ||
+        !Number.isSafeInteger(raw.seq) || raw.seq < 0) return null;
+    sample.device = raw.device;
+    sample.seq = raw.seq;
+  }
+  return sample;
 }
 
 export function readAnglePacket(body, now = Date.now()) {
   if (!body || body.v !== 1 || body.kind !== 'angle' || !Number.isSafeInteger(body.seq) || body.seq < 0 ||
       typeof body.device !== 'string') return null;
-  return normalizeAngle({at: body.t, angleDeg: body.angle, referenceDeg: body.reference, matched: body.matched,
+  return normalizeAngle({device: body.device, seq: body.seq, at: body.t, angleDeg: body.angle, referenceDeg: body.reference, matched: body.matched,
     stable: body.stable, ledOwner: body.ledOwner, ledGreen: body.green, ack: body.ack, result: body.result}, now);
 }
 

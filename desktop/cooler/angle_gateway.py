@@ -83,7 +83,7 @@ def normalized_angle(payload, now):
             or (result is not None and result not in RESULTS)
             or (ack is None) != (result is None)):
         return None
-    return device, seq, dict(angleDeg=angle, referenceDeg=reference, matched=matched,
+    return device, seq, dict(device=device, seq=seq, angleDeg=angle, referenceDeg=reference, matched=matched,
                              stable=stable, at=stamp, ack=ack, result=result, ledOwner=owner,
                              ledGreen=(owner == 'environment' and green))
 

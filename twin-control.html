@@ -7,7 +7,7 @@
   <meta name="description" content="노트북 온도와 화면 기울기를 확인하고, 앉은 자세와 마우스 쪽 손목을 3D로 살펴봅니다.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
-  <link rel="stylesheet" href="workspace-panel.css?v=6">
+  <link rel="stylesheet" href="workspace-panel.css?v=7">
   <link rel="stylesheet" href="workspace-vision.css?v=6">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
@@ -24,11 +24,29 @@
   <main class="control-layout thermal-layout">
     <header class="dashboard-heading">
       <h1>노트북 사용 환경 통합 관리 시스템</h1>
-      <nav class="dashboard-nav" aria-label="제어판 보기">
-        <a id="workspace-tab" href="twin-control.html?view=workspace">내 방과 자세</a>
-        <a id="angle-tab" href="twin-control.html?view=angle">화면 각도</a>
-        <a id="cooling-tab" href="twin-control.html" aria-current="page">냉각</a>
-      </nav>
+      <div class="dashboard-toolbar">
+        <nav class="dashboard-nav" aria-label="제어판 보기">
+          <a id="workspace-tab" href="twin-control.html?view=workspace">내 방과 자세</a>
+          <a id="angle-tab" href="twin-control.html?view=angle">화면 각도</a>
+          <a id="cooling-tab" href="twin-control.html" aria-current="page">냉각</a>
+        </nav>
+        <div class="audio-actions">
+          <details id="audio-menu" class="audio-menu">
+            <summary>작업 소리</summary>
+            <div class="audio-sheet">
+              <label class="audio-option"><input id="audio-stream" type="checkbox" autocomplete="off"> 시냇물</label>
+              <label class="audio-option"><input id="audio-cue" type="checkbox" autocomplete="off"> 각도 8비트 확인음</label>
+              <div class="audio-level">
+                <label for="audio-volume">음량</label>
+                <output id="audio-level-value" for="audio-volume" aria-live="off">30%</output>
+                <input id="audio-volume" type="range" min="0" max="100" value="30" autocomplete="off" aria-valuetext="30%">
+              </div>
+              <p id="audio-notice" role="status" hidden></p>
+            </div>
+          </details>
+          <button id="audio-mute" type="button" aria-pressed="false">전체 음소거</button>
+        </div>
+      </div>
     </header>
     <div id="cooling-panel">
       <section class="view-heading">
@@ -162,6 +180,6 @@
   <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><a href="flight.html">비행기와 ESP32 실습</a></footer>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
   <script type="module" src="cooler-control.js?v=thermal3"></script>
-  <script type="module" src="workspace-panel.mjs?v=6"></script>
+  <script type="module" src="workspace-panel.mjs?v=7"></script>
 </body>
 </html>

@@ -1,3 +1,5 @@
+import {createWorkspaceAudio} from './workspace-audio.mjs';
+
 const $ = id => document.getElementById(id);
 const FRESH_MS = 6000;
 const displayDegrees = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1});
@@ -31,6 +33,7 @@ let bodyMode = 'human';
 let trackedChairZ = null;
 let angleAPI = null;
 let displayedAngles = '';
+let sound = null;
 
 function write(id, value) {
   const el = $(id);
@@ -46,6 +49,51 @@ function freshSample() {
   const age = Date.now() - latest.at;
   return age >= -1500 && age <= FRESH_MS ? latest : null;
 }
+
+function renderAudioNotice(state) {
+  const sample = freshSample();
+  let message = state.error;
+  if (!message && state.muted) message = '전체 음소거 중';
+  else if (!message && state.loading) message = '시냇물을 불러오는 중입니다.';
+  else if (!message && state.cue && !sample) message = connection === 'connected'
+    ? '보드에서 새 각도 신호를 기다리는 중입니다.'
+    : '확인음을 들으려면 화면 각도 탭에서 보드를 연결하세요.';
+  else if (!message && state.cue && sample.referenceDeg === null) message = '화면 각도 탭에서 기준을 저장하세요.';
+  else if (!message && state.cue && sample.ledOwner === 'flight') message = '화면 각도 탭에서 ‘기준각 LED로 복귀’를 누르세요.';
+  const notice = $('audio-notice');
+  notice.hidden = !message;
+  write('audio-notice', message || '');
+}
+
+function renderAudio(state) {
+  $('audio-stream').checked = state.stream;
+  $('audio-cue').checked = state.cue;
+  $('audio-mute').setAttribute('aria-pressed', String(state.muted));
+  const percent = Math.round(state.volume * 100);
+  $('audio-volume').value = String(percent);
+  $('audio-volume').setAttribute('aria-valuetext', percent + '%');
+  write('audio-level-value', percent + '%');
+  renderAudioNotice(state);
+}
+
+function openAudioSession() {
+  sound = createWorkspaceAudio({onChange: renderAudio});
+  renderAudio(sound.state);
+}
+openAudioSession();
+$('audio-stream').addEventListener('change', event => sound?.setStream(event.target.checked));
+$('audio-cue').addEventListener('change', event => sound?.setCue(event.target.checked));
+$('audio-volume').addEventListener('input', event => sound?.setVolume(Number(event.target.value) / 100));
+$('audio-mute').addEventListener('click', () => sound?.setMuted(!sound.state.muted));
+const audioMenu = $('audio-menu');
+audioMenu.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !audioMenu.open) return;
+  audioMenu.open = false;
+  audioMenu.querySelector('summary').focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (audioMenu.open && !audioMenu.parentElement.contains(event.target)) audioMenu.open = false;
+});
 
 function angleForCamera() {
   const sample = freshSample();
@@ -79,6 +127,7 @@ function statusText(sample) {
 }
 
 function renderAngle() {
+  if (sound) renderAudioNotice(sound.state);
   const sample = freshSample();
   const current = sample?.angleDeg ?? null;
   const reference = sample?.referenceDeg ?? null;
@@ -106,6 +155,7 @@ function renderAngle() {
 
 function detachBoard() {
   generation++;
+  sound?.resetAngle();
   inProgress = false;
   transport?.close();
   transport = null;
@@ -124,13 +174,16 @@ async function attachBoard(method) {
   connection = 'connecting';
   renderAngle();
   try {
-    angleAPI ??= await import('./workspace-angle.mjs?v=2');
+    angleAPI ??= await import('./workspace-angle.mjs?v=3');
     if (token !== generation) return;
     const listeners = {
       onState(state) {
         if (token !== generation) return;
         connection = state;
-        if (state !== 'connected') latest = null;
+        if (state !== 'connected') {
+          latest = null;
+          sound?.resetAngle();
+        }
         renderAngle();
       },
       onActionError(id) {
@@ -153,6 +206,7 @@ async function attachBoard(method) {
           pending = null;
           clearNoticeLater(token);
         }
+        if (!pending) sound?.updateAngle(freshSample());
         renderAngle();
       }
     };
@@ -183,7 +237,10 @@ function boardCommand(method) {
   if (!freshSample() || pending) return;
   const id = transport?.[method]();
   notice = '';
-  if (id) pending = {id, sent: Date.now()};
+  if (id) {
+    pending = {id, sent: Date.now()};
+    sound?.resetAngle();
+  }
   else {
     notice = '명령을 보내지 못했습니다. 보드 연결을 확인하세요.';
     clearNoticeLater(generation);
@@ -328,7 +385,7 @@ function mountAngle() {
   }
   model?.resize();
   // Prefill only public routing details. Credentials stay in the input fields.
-  import('./workspace-angle.mjs?v=2').then(api => {
+  import('./workspace-angle.mjs?v=3').then(api => {
     angleAPI = api;
     if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
     if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;
@@ -428,6 +485,9 @@ for (const id of ['workspace-tab', 'angle-tab', 'cooling-tab']) {
 }
 window.addEventListener('popstate', updateRoute);
 window.addEventListener('pagehide', () => {
+  sound?.dispose();
+  sound = null;
+  audioMenu.open = false;
   detachBoard();
   unmountVision();
   model?.dispose();
@@ -436,13 +496,20 @@ window.addEventListener('pagehide', () => {
   activeView = null;
   $('angle-password').value = '';
 });
-window.addEventListener('pageshow', event => { if (event.persisted) updateRoute(); });
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    openAudioSession();
+    updateRoute();
+  }
+});
 setInterval(() => {
   if (pending && Date.now() - pending.sent > 9000) {
     pending = null;
     notice = '보드의 응답을 확인하지 못했습니다. 연결 상태를 확인하세요.';
     clearNoticeLater(generation);
   }
+  if (latest && !freshSample()) sound?.resetAngle();
   if (activeView === 'angle') renderAngle();
+  else if (sound && sound.state.cue && audioMenu.open) renderAudioNotice(sound.state);
 }, 500);
 updateRoute();
