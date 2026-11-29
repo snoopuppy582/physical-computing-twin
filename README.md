@@ -21,6 +21,8 @@ MSI에서 온도와 덮개 상태를 읽으려면 [MSI 온도 제어판.cmd](des
 
 이 폴더에서 `python -m http.server 8000`을 실행한 뒤 Playwright와 Chromium이 설치된 터미널에서 `node tests/workspace-pair.cjs http://127.0.0.1:8000/`을 실행한다. 시험은 실제 사용자 화면과 제어판을 열고 브리지 입력을 바꿔 본다. `--broker`를 추가하면 별도의 시험용 방에서 가상 팬의 공개 MQTT 통신도 확인한다.
 
+양손이 보이는 정면 사진 두 장으로 인체 추적도 반복해서 시험할 수 있다. `node tests/workspace-pose-pair.cjs http://127.0.0.1:8000/ down.jpg up.jpg`는 제어판에 두 자세를 차례로 입력하고, 사용자 화면의 3D 손목이 양쪽 모두 머리 위로 올라갔다가 내려오는지 확인한다.
+
 ## 지난 과제 · FLIGHT / 비행 자세 제어
 
 [비행기 장면](https://snoopuppy582.github.io/physical-computing-twin/flight.html) · [휴대폰 제어 화면](https://snoopuppy582.github.io/physical-computing-twin/phone.html) · [제작 정보·에셋 출처](https://snoopuppy582.github.io/physical-computing-twin/flight-credits.html)

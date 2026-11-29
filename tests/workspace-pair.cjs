@@ -28,7 +28,7 @@ function installFixture() {
     if (url.pathname === '/lid') return Response.json({state:q.lid, at:stamp});
     if (url.pathname === '/angle') {
       q.angleReads++;
-      if (!q.imuOnline) return Response.json({state:'disconnected', at:stamp});
+      if (!q.imuOnline) return Response.json({state:'reconnecting', at:stamp});
       return Response.json({state:'connected',device:'pair-fixture',seq:++q.seq,at:stamp,
         angleDeg:q.angle,referenceDeg:q.reference,stable:true,matched:q.angle===q.reference,
         ledOwner:'environment',ledGreen:q.angle===q.reference,ack:q.ack,result:q.ack?'saved':null});
@@ -131,13 +131,21 @@ async function main() {
     await control.evaluate(()=>{fixture.lid='closed';});
     await textIs(viewer,'lid-status','닫힘'); await textIs(viewer,'angle-current','—');
     await viewer.waitForFunction(x=>Math.abs(window.drawnHinge.rotation.x-x)>1,nominal,timeout);
-    mark('OS lid fold moves the actual joint even without an IMU reading',[nominal,await hingeX(viewer)]);
+    const folded = await hingeX(viewer);
+    mark('OS lid fold moves the actual joint even without an IMU reading',[nominal,folded]);
     await control.evaluate(()=>{fixture.lid='open';fixture.imuOnline=true;});
     await textIs(viewer,'lid-status','열림'); await textIs(viewer,'angle-current',-65);
+    await angle(control,-165); await textIs(viewer,'angle-current',-165);
+    await viewer.waitForFunction(x=>Math.abs(window.drawnHinge.rotation.x-x)<.001,folded,timeout);
+    mark('raw IMU angle remains visible while the mesh stops at its deck');
 
     await control.locator('#cooling-tab').click();
     await control.locator('#sensor-connect').click();
     await textIs(viewer,'cpu-temp',81); await textIs(viewer,'gpu-temp',64);
+    await control.evaluate(()=>{fixture.gpu=null;});
+    await textIs(viewer,'gpu-temp','—'); await textIs(viewer,'cpu-temp',81);
+    await control.evaluate(()=>{fixture.gpu=64;});
+    await textIs(viewer,'gpu-temp',64);
     assert.equal(await control.locator('#human-model canvas,#screen-model canvas').count(),0);
     await angle(control,24); await textIs(viewer,'angle-current',24);
     mark('thermal and lid telemetry coexist after control tab change');
