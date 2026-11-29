@@ -4,6 +4,9 @@ const PERIOD_MS = 180;
 const NEAR_RATIO = 1.2;
 const RELEASE_RATIO = 1.12;
 const HOLD_MS = 2500;
+const MAX_SAMPLE_GAP_MS = 2500;
+const MIN_STABLE_MS = 850;
+const FRESH_FRAME_MS = 1500;
 let modelLoading = Promise.resolve();
 
 // The classic WASM loader uses a shared global while it boots. A quick stop /
@@ -84,8 +87,14 @@ export function angleGate(state, fixed) {
 }
 
 export function stableSpan(samples) {
-  if (samples.length < 4 || samples.at(-1).time - samples[0].time < 850) return null;
-  const sorted = samples.map(s => s.span).sort((a,b) => a-b);
+  if (samples.length < 3) return null;
+  const end = samples.at(-1).time;
+  let first = samples.length - 3;
+  while (first > 0 && end - samples[first].time < MIN_STABLE_MS) first--;
+  const recent = samples.slice(first);
+  if (end - recent[0].time < MIN_STABLE_MS || recent.some((s,i) => i > 0 &&
+    (s.time <= recent[i-1].time || s.time-recent[i-1].time > MAX_SAMPLE_GAP_MS))) return null;
+  const sorted = recent.map(s => s.span).sort((a,b) => a-b);
   const median = sorted[Math.floor(sorted.length / 2)];
   return sorted.at(-1) - sorted[0] <= median * 0.1 ? median : null;
 }
@@ -252,7 +261,7 @@ export function mountVision(container, {
     const gate = gateNow();
     const key = gate.mode ?? '';
     points=measured.points ?? null;
-    if (key !== setupKey || (sampleTime !== null && now - sampleTime > 1200)) resetWindow();
+    if (key !== setupKey || (sampleTime !== null && now - sampleTime > MAX_SAMPLE_GAP_MS)) resetWindow();
     setupKey=key;
     if (gate.reason || measured.reason) {
       resetWindow();
@@ -261,7 +270,7 @@ export function mountVision(container, {
     } else {
       sampleTime=now;
       samples.push({time:now,span:measured.span});
-      samples=samples.filter(s => now-s.time <= 1600);
+      samples=samples.filter(s => now-s.time <= MAX_SAMPLE_GAP_MS*2);
       ui.save.disabled = stableSpan(samples) === null;
       const mismatch = reference && sameSetup(reference,gate,aspect,cameraId);
       if (reference && !mismatch) {
@@ -286,9 +295,12 @@ export function mountVision(container, {
       if (video.readyState >= 2 && video.currentTime !== previousTime) {
         previousTime=video.currentTime;
         const now=performance.now();
-        try { sample(detector.detectForVideo(video,now),now); }
+        try {
+          const result=detector.detectForVideo(video,now);
+          sample(result,performance.now());
+        }
         catch { stop('윤곽을 읽지 못했습니다. 카메라를 다시 켜 주세요.'); return; }
-      } else if (frameAt !== null && performance.now()-frameAt > 1500) {
+      } else if (frameAt !== null && performance.now()-frameAt > FRESH_FRAME_MS) {
         frameAt=null; feedPose(null); resetWindow(); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
       }
       timer=setTimeout(run,PERIOD_MS);
@@ -330,7 +342,7 @@ export function mountVision(container, {
   ui.fixed.addEventListener('change',()=>{resetWindow();},{signal:events.signal});
   ui.save.addEventListener('click',()=>{
     const span=stableSpan(samples), gate=gateNow();
-    if (!active || !span || gate.reason || setupKey!==gate.mode || sampleTime===null || performance.now()-sampleTime>1000) return;
+    if (!active || !span || gate.reason || setupKey!==gate.mode || sampleTime===null || performance.now()-sampleTime>FRESH_FRAME_MS) return;
     const outline=Object.fromEntries(Object.entries(points).filter(([key]) => Object.hasOwn(faceAndShoulders,key)));
     reference={v:1,span,aspect,points:outline,mode:gate.mode,angle:gate.angle,cameraId};
     try { localStorage.setItem(REFERENCE_KEY,JSON.stringify(reference)); } catch {}

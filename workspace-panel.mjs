@@ -304,7 +304,7 @@ async function mountWorkspace() {
   const token = ++visionGeneration;
   mountPosture(token);
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=3');
+    const {mountVision} = await import('./workspace-vision.mjs?v=4');
     if (token !== visionGeneration || activeView !== 'workspace') return;
     visionDisposer = mountVision($('vision-panel'), {
       getAngleState: angleForCamera,

@@ -64,3 +64,14 @@ test('capture needs a stable span and sustained enlargement before prompting',()
   assert.equal(prompted.near,true);
   assert.equal(distanceState(1,2800,prompted).near,false);
 });
+
+test('slow renderers can calibrate with three recent stable frames but not across pauses',()=>{
+  const samples=[100,1600,3350].map(time=>({time,span:.15}));
+  assert.equal(stableSpan(samples),.15);
+  assert.equal(stableSpan(samples.slice(1)),null);
+  samples[1].span=.18;
+  assert.equal(stableSpan(samples),null);
+  samples[1].span=.15;
+  samples[2].time=4900;
+  assert.equal(stableSpan(samples),null);
+});
