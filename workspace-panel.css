@@ -1,0 +1,144 @@
+.thermal-layout {
+  max-width: 1150px;
+}
+
+.dashboard-heading h1 {
+  max-width: 100%;
+  font-size: clamp(25px, 3.2vw, 41px);
+  line-height: 1.3;
+  text-wrap: balance;
+  word-break: keep-all;
+}
+
+.dashboard-nav {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 25px;
+  margin: 20px 0 24px;
+  border-bottom: 1px solid #cbd7d1;
+}
+
+.dashboard-nav a {
+  display: inline-block;
+  padding: 11px 3px 12px;
+  color: #60756c;
+  border-bottom: 3px solid transparent;
+  font-size: 15px;
+}
+
+.dashboard-nav a[aria-current="page"] {
+  color: #175a4c;
+  border-color: #287662;
+}
+
+.view-heading, .angle-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.view-heading { margin: 0 2px 17px; }
+.view-heading h2 { font-size: 20px; }
+#workspace-panel[hidden], #cooling-panel[hidden], .topbar .connection[hidden] { display: none; }
+
+.angle-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(255px, .75fr);
+  gap: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.angle-main {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 340px;
+  background: #152a26;
+  color: #f3f9ed;
+}
+
+.angle-header, .model-legend {
+  position: absolute;
+  z-index: 1;
+  right: 22px;
+  left: 22px;
+  pointer-events: none;
+}
+
+.angle-header { top: 20px; }
+.angle-header h2 { color: #f5faf2; font-size: 20px; }
+.angle-badge {
+  display: inline-block;
+  padding: 5px 9px;
+  border: 1px solid #799384;
+  border-radius: 20px;
+  color: #e4f1e9;
+  background: #1c3530;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.angle-badge[data-live="true"] { color: #b8ffba; border-color: #7ea97e; }
+.screen-model { position: absolute; inset: 0; overflow: hidden; }
+.screen-model canvas { display: block; width: 100%; height: 100%; }
+.model-legend { bottom: 17px; display: flex; gap: 18px; color: #e0efe6; font-size: 12px; }
+.model-legend span { display: flex; gap: 7px; align-items: center; }
+.model-legend i { width: 20px; border-top: 3px solid #dae5dc; }
+.model-legend span:nth-child(2) i { border-top: 2px dashed #e9b875; }
+
+.angle-side { padding: 26px; min-width: 0; }
+.angle-readout { display: grid; grid-template-columns: max-content 1fr; align-items: baseline; }
+.angle-readout span { grid-column: 1/-1; color: var(--muted); font-size: 13px; }
+.angle-readout strong {
+  font: 600 clamp(42px, 6vw, 65px)/1.1 system-ui, sans-serif;
+  letter-spacing: -.055em;
+  font-variant-numeric: tabular-nums;
+  margin: 4px 0 7px;
+}
+.angle-readout small { margin-left: 4px; font-size: 25px; color: #43796a; }
+.angle-details { margin: 5px 0 9px; }
+.angle-details div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.angle-details dt { font-size: 13px; color: #536b60; }
+.angle-details dd { margin: 0; font-size: 14px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+#angle-led[data-match="true"] { color: #186e43; }
+#angle-help, .angle-mount p { font-size: 13px; color: #4b6458; line-height: 1.65; word-break: keep-all; }
+.angle-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 10px; }
+.angle-actions button {
+  padding: 9px 12px;
+  min-height: 40px;
+  border: 1px solid #a6bfb1;
+  border-radius: 7px;
+  background: var(--paper);
+  color: #254a3b;
+  font-size: 13px;
+  font-weight: 600;
+}
+.angle-actions .angle-connect, .angle-actions .action-primary { background: #256352; border-color: #256352; color: white; }
+.angle-actions .angle-connect[data-connected="true"] { color: #254a3b; border-color: #a6bfb1; background: var(--paper); }
+.angle-actions button:disabled { opacity: .5; }
+.angle-mount { margin: 4px 0 0; color: #486456; }
+.angle-mount summary, .angle-cloud summary { padding: 5px 0; cursor: pointer; font-size: 12px; }
+.angle-mount p + p { margin-top: 6px; }
+.angle-cloud { margin-top: 2px; color: #486456; }
+.angle-cloud form { display: grid; gap: 8px; margin-top: 8px; }
+.angle-cloud label { display: grid; gap: 3px; font-size: 12px; }
+.angle-cloud input { width: 100%; font: inherit; border: 1px solid #adc2b7; border-radius: 4px; padding: 7px; }
+.angle-cloud button { background: #edf4ed; color: #254a3b; border: 1px solid #abc3b5; border-radius: 6px; padding: 7px; font-size: 12px; }
+.workspace-vision-slot { margin-top: 20px; }
+.workspace-vision-slot > .load-error { padding: 18px; color: #704220; }
+
+@media (max-width: 760px) {
+  .angle-card { grid-template-columns: 1fr; }
+  .angle-main { min-height: clamp(265px, 57vw, 330px); }
+  .angle-header { top: 14px; }
+  .angle-header, .model-legend { left: 16px; right: 16px; }
+  .angle-header h2 { font-size: 18px; }
+  .angle-side { padding: 20px; }
+  .thermal-layout { max-width: 650px; }
+}

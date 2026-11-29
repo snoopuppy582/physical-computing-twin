@@ -3,26 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>냉각 거치대 · MQTT 제어판</title>
-  <meta name="description" content="MSI 노트북의 온도를 확인하고 냉각 거치대의 가상 팬 출력을 조절합니다.">
+  <title>노트북 사용 환경 통합 관리 시스템</title>
+  <meta name="description" content="노트북의 온도와 냉각팬, 화면 기울기와 작업 거리를 확인합니다.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
+  <link rel="stylesheet" href="workspace-panel.css">
+  <link rel="stylesheet" href="workspace-vision.css">
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" id="brand-link" href="cooler.html"><span class="brand-symbol" aria-hidden="true">◈</span><span>냉각 거치대<small>MQTT CONTROL</small></span></a>
+    <a class="brand" id="brand-link" href="cooler.html"><span class="brand-symbol" aria-hidden="true">◈</span><span>내 책상<small>DESK TWIN</small></span></a>
     <nav>
-      <a id="viewer-link" href="cooler.html" target="_blank" rel="noopener">3D 장면 열기 ↗</a>
+      <a id="viewer-link" href="cooler.html" target="_blank" rel="noopener">책상 3D 장면 열기 ↗</a>
       <span class="connection" id="connection" role="status"><i></i><span id="connection-label">MQTT 연결 중</span></span>
     </nav>
   </header>
 
   <main class="control-layout thermal-layout">
-    <section class="control-heading">
-      <h1>냉각 거치대 제어판</h1>
-      <span class="badge">MQTT 시연 · 실제 팬 미연결</span>
-    </section>
+    <header class="dashboard-heading">
+      <h1>노트북 사용 환경 통합 관리 시스템</h1>
+      <nav class="dashboard-nav" aria-label="제어판 보기">
+        <a id="cooling-tab" href="twin-control.html" aria-current="page">냉각</a>
+        <a id="workspace-tab" href="twin-control.html?view=workspace">작업 환경</a>
+      </nav>
+    </header>
+    <div id="cooling-panel">
+      <section class="view-heading">
+        <h2>냉각 제어</h2>
+        <span class="badge">MQTT 시연 · 실제 팬 미연결</span>
+      </section>
     <div class="thermal-grid">
       <section class="thermal-card card">
         <div class="control-label"><h2>노트북 온도</h2><span id="sample-state" role="status">수신 대기</span></div>
@@ -73,9 +83,48 @@
       <p>3D 장면과 제어판을 함께 열어 주세요.<br>브라우저를 닫거나 통신이 끊기면 가상 팬은 정지합니다.</p>
       <button class="text-button" id="reconnect">다시 연결</button>
     </section>
+    </div>
+    <div id="workspace-panel" hidden>
+      <section class="angle-card" aria-labelledby="angle-title">
+        <div class="angle-main">
+          <div class="angle-header">
+            <h2 id="angle-title">화면 기울기</h2>
+            <span class="angle-badge" id="angle-link-state" role="status">IMU 연결 대기</span>
+          </div>
+          <div id="screen-model" class="screen-model" role="img" aria-label="화면 뒤 IMU의 경사와 저장한 화면 위치를 보여 주는 3D 노트북"></div>
+          <div class="model-legend" aria-hidden="true"><span><i></i>현재 화면</span><span><i></i>저장한 각도</span></div>
+        </div>
+        <div class="angle-side">
+          <div class="angle-readout"><span>현재 기울기</span><strong id="angle-current">—</strong><small>°</small></div>
+          <dl class="angle-details">
+            <div><dt>저장한 각도</dt><dd id="angle-reference">—</dd></div>
+            <div><dt>보드 LED</dt><dd id="angle-led">—</dd></div>
+          </dl>
+          <p id="angle-help" role="status">화면 뒷면에 고정한 IMU를 연결하세요.</p>
+          <div class="angle-actions">
+            <button id="angle-connect" class="angle-connect" type="button">이 MSI에서 보드 연결</button>
+            <button id="angle-save" type="button" disabled>현재 각도 저장</button>
+            <button id="angle-resume" type="button" hidden>기준각 LED로 복귀</button>
+          </div>
+          <details id="angle-setup" class="angle-mount"><summary>IMU 부착과 연결 방법</summary><p>덮개 뒷면에 기판을 평평하게 고정하세요. X축은 힌지와 나란히, Y축은 화면 위쪽, Z축은 덮개 바깥쪽을 향하게 둡니다. 선은 힌지에서 띄워 두세요.</p><p>MSI에서 온도 수집기를 실행한 뒤 연결하세요. 다른 기기에서는 EMQX에 직접 접속할 수 있습니다.</p></details>
+          <details class="angle-cloud">
+            <summary>EMQX 직접 연결</summary>
+            <form id="angle-cloud-form">
+              <label>브로커 주소<input id="angle-host" type="text" spellcheck="false" required></label>
+              <label>보드 연결 번호<input id="angle-room" type="text" spellcheck="false" required></label>
+              <label>MQTT 사용자 이름<input id="angle-user" type="text" spellcheck="false" autocomplete="username" required></label>
+              <label>MQTT 비밀번호<input id="angle-password" type="password" autocomplete="current-password" required></label>
+              <button type="submit" id="angle-cloud-connect">클라우드 연결</button>
+            </form>
+          </details>
+        </div>
+      </section>
+      <section id="vision-panel" class="workspace-vision-slot" aria-label="작업 거리"></section>
+    </div>
   </main>
   <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><span>EMQX · WebSocket MQTT</span></footer>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
   <script type="module" src="cooler-control.js?v=thermal2"></script>
+  <script type="module" src="workspace-panel.mjs"></script>
 </body>
 </html>

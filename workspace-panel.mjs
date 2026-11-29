@@ -1,0 +1,279 @@
+const $ = id => document.getElementById(id);
+const FRESH_MS = 6000;
+const displayDegrees = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1});
+const stateLabels = {
+  idle: 'IMU 연결 대기', connecting: '보드 연결 중', subscribing: '센서 구독 중',
+  connected: '측정 대기', reconnecting: '재연결 중', denied: '인증 확인', error: '연결 확인'
+};
+
+let activeView;
+let transport = null;
+let connection = 'idle';
+let source = 'local';
+let inProgress = false;
+let generation = 0;
+let latest = null;
+let pending = null;
+let notice = '';
+let model = null;
+let initializeModel = null;
+let visionDisposer = null;
+let visionGeneration = 0;
+let angleAPI = null;
+let displayedAngles = '';
+
+function write(id, value) {
+  const el = $(id);
+  if (el.textContent !== value) el.textContent = value;
+}
+
+function formatAngle(degrees) {
+  return Number.isFinite(degrees) ? displayDegrees.format(degrees) : '—';
+}
+
+function freshSample() {
+  if (connection !== 'connected' || !Number.isFinite(latest?.angleDeg)) return null;
+  const age = Date.now() - latest.at;
+  return age >= -1500 && age <= FRESH_MS ? latest : null;
+}
+
+function angleForCamera() {
+  const sample = freshSample();
+  return {
+    connected: Boolean(sample),
+    targetSaved: Number.isFinite(sample?.referenceDeg),
+    matched: sample && Number.isFinite(sample.referenceDeg) ? sample.matched : null,
+    angleDeg: sample?.angleDeg ?? null
+  };
+}
+
+function statusText(sample) {
+  if (connection === 'error' || connection === 'denied') {
+    if (source === 'cloud') return '브로커 주소와 MQTT 계정, 보드의 연결 번호를 확인하세요.';
+    return 'MSI 온도 수집기 실행과 브라우저의 로컬 네트워크 접근 권한을 확인하세요.';
+  }
+  if (pending) return '보드에서 명령을 확인하는 중입니다.';
+  if (notice) return notice;
+  if (!sample) {
+    if (connection === 'connected') return '최근 각도 신호가 없습니다. 보드의 전원과 Wi-Fi를 확인하세요.';
+    if (connection === 'reconnecting') return '보드와 다시 연결하는 중입니다.';
+    return 'MSI에서 수집기를 실행한 뒤 화면 뒷면의 보드에 연결하세요.';
+  }
+  if (!Number.isFinite(sample.referenceDeg)) return '화면을 편한 위치에서 잠시 멈추고 현재 각도를 저장하세요.';
+  if (sample.matched) return '저장한 화면 각도에 맞았습니다.';
+  const difference = sample.angleDeg - sample.referenceDeg;
+  if (Math.abs(difference) <= 3) return '기준 각도 근처입니다. 화면을 잠시 멈춰 주세요.';
+  return '저장한 위치보다 ' + (difference > 0 ? '뒤' : '앞') + '로 ' + formatAngle(Math.abs(difference)) + '° 기울었습니다.';
+}
+
+function renderAngle() {
+  const sample = freshSample();
+  const current = sample?.angleDeg ?? null;
+  const reference = sample?.referenceDeg ?? null;
+  const angles = [current, reference].join('/');
+  if (model && angles !== displayedAngles) {
+    model.setAngles(current, reference);
+    displayedAngles = angles;
+  }
+  write('angle-current', formatAngle(current));
+  write('angle-reference', Number.isFinite(reference) ? formatAngle(reference) + '°' : '—');
+  const led = !sample ? '—' : sample.ledOwner === 'flight' ? '비행기 실습 사용 중' :
+    sample.ledGreen ? '초록 · 기준 일치' : sample.ledOwner === 'environment' ? '초록 꺼짐' : '기준각 대기';
+  write('angle-led', led);
+  $('angle-led').dataset.match = String(Boolean(sample?.ledGreen));
+  write('angle-link-state', sample ? '실시간 IMU' : stateLabels[connection]);
+  $('angle-link-state').dataset.live = String(Boolean(sample));
+  $('angle-connect').dataset.connected = String(Boolean(transport || inProgress));
+  write('angle-connect', transport || inProgress ? '보드 연결 해제' : '이 MSI에서 보드 연결');
+  $('angle-save').disabled = !sample?.stable || Boolean(pending);
+  $('angle-save').classList.toggle('action-primary', !$('angle-save').disabled);
+  $('angle-resume').hidden = !sample || sample.ledOwner !== 'flight' || !Number.isFinite(reference);
+  $('angle-resume').disabled = Boolean(pending);
+  write('angle-help', statusText(sample));
+}
+
+function detachBoard() {
+  generation++;
+  inProgress = false;
+  transport?.close();
+  transport = null;
+  connection = 'idle';
+  latest = null;
+  pending = null;
+  notice = '';
+  renderAngle();
+}
+
+async function attachBoard(method) {
+  detachBoard();
+  source = method;
+  const token = generation;
+  inProgress = true;
+  connection = 'connecting';
+  renderAngle();
+  try {
+    angleAPI ??= await import('./workspace-angle.mjs');
+    if (token !== generation) return;
+    const listeners = {
+      onState(state) {
+        if (token !== generation) return;
+        connection = state;
+        if (state !== 'connected') latest = null;
+        renderAngle();
+      },
+      onActionError(id) {
+        if (token !== generation || pending?.id !== id) return;
+        pending = null;
+        notice = '명령을 보내지 못했습니다. 보드 연결을 확인한 뒤 다시 시도하세요.';
+        clearNoticeLater(token);
+        renderAngle();
+      },
+      onAngle(sample) {
+        if (token !== generation) return;
+        latest = sample;
+        if (pending && sample.ack === pending.id && sample.result) {
+          const results = {
+            saved: '보드에 기준 각도를 저장했습니다.', resumed: '기준 각도 LED 제어로 돌아왔습니다.',
+            cleared: '보드의 기준 각도를 지웠습니다.', 'hold-still': '화면을 멈춘 뒤 다시 저장하세요.',
+            'no-reference': '먼저 현재 각도를 저장하세요.', 'storage-error': '보드가 기준을 저장하지 못했습니다. 다시 시도하세요.'
+          };
+          notice = results[sample.result] ?? '';
+          pending = null;
+          clearNoticeLater(token);
+        }
+        renderAngle();
+      }
+    };
+    transport = method === 'local' ? angleAPI.connectLocalAngle(listeners) : angleAPI.connectAngle({
+      ...listeners, host: $('angle-host').value.trim(), room: $('angle-room').value.trim(),
+      username: $('angle-user').value.trim(), password: $('angle-password').value
+    });
+  } catch {
+    if (token !== generation) return;
+    connection = 'error';
+  } finally {
+    if (token === generation) {
+      inProgress = false;
+      renderAngle();
+    }
+  }
+}
+
+let noticeTimeout;
+function clearNoticeLater(token) {
+  clearTimeout(noticeTimeout);
+  noticeTimeout = setTimeout(() => {
+    if (token === generation) { notice = ''; renderAngle(); }
+  }, 4500);
+}
+
+function boardCommand(method) {
+  if (!freshSample() || pending) return;
+  const id = transport?.[method]();
+  notice = '';
+  if (id) pending = {id, sent: Date.now()};
+  else {
+    notice = '명령을 보내지 못했습니다. 보드 연결을 확인하세요.';
+    clearNoticeLater(generation);
+  }
+  renderAngle();
+}
+
+$('angle-connect').addEventListener('click', () => {
+  if (transport || inProgress) detachBoard();
+  else attachBoard('local');
+});
+$('angle-cloud-form').addEventListener('submit', event => {
+  event.preventDefault();
+  attachBoard('cloud');
+});
+$('angle-save').addEventListener('click', () => boardCommand('saveReference'));
+$('angle-resume').addEventListener('click', () => boardCommand('resumeReference'));
+
+async function mountWorkspace() {
+  if (!initializeModel) {
+    initializeModel = import('./workspace-model.mjs').then(({mountScreenModel}) => {
+      model = mountScreenModel($('screen-model'));
+      displayedAngles = 'not-rendered';
+      renderAngle();
+    }).catch(() => {
+      initializeModel = null;
+      $('screen-model').textContent = '3D 화면을 불러올 수 없습니다.';
+    });
+  }
+  model?.resize();
+  // Prefill only public routing details. Credentials stay in the input fields.
+  import('./workspace-angle.mjs').then(api => {
+    angleAPI = api;
+    if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
+    if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;
+  }).catch(() => {});
+
+  const token = ++visionGeneration;
+  try {
+    const {mountVision} = await import('./workspace-vision.mjs');
+    if (token !== visionGeneration || activeView !== 'workspace') return;
+    visionDisposer = mountVision($('vision-panel'), {getAngleState: angleForCamera});
+  } catch {
+    if (token !== visionGeneration) return;
+    $('vision-panel').textContent = '작업 거리 화면을 불러오지 못했습니다. 페이지를 새로고침하세요.';
+  }
+}
+
+function unmountVision() {
+  visionGeneration++;
+  visionDisposer?.();
+  visionDisposer = null;
+  $('vision-panel').replaceChildren();
+}
+
+function updateRoute() {
+  const url = new URL(location.href);
+  const next = url.searchParams.get('view') === 'workspace' ? 'workspace' : 'cooling';
+  for (const key of ['cooling', 'workspace']) {
+    const tab = $(key + '-tab');
+    const target = new URL(url);
+    if (key === 'cooling') target.searchParams.delete('view');
+    else target.searchParams.set('view', 'workspace');
+    tab.href = target.href;
+    if (key === next) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  if (activeView === next) return;
+  activeView = next;
+  const workspace = next === 'workspace';
+  $('workspace-panel').hidden = !workspace;
+  $('cooling-panel').hidden = workspace;
+  $('connection').hidden = workspace;
+  if (workspace) { renderAngle(); mountWorkspace(); }
+  else unmountVision();
+}
+
+for (const id of ['workspace-tab', 'cooling-tab']) {
+  $(id).addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (event.currentTarget.href !== location.href) history.pushState(null, '', event.currentTarget.href);
+    updateRoute();
+  });
+}
+window.addEventListener('popstate', updateRoute);
+window.addEventListener('pagehide', () => {
+  detachBoard();
+  unmountVision();
+  model?.dispose();
+  model = null;
+  initializeModel = null;
+  activeView = null;
+  $('angle-password').value = '';
+});
+window.addEventListener('pageshow', event => { if (event.persisted) updateRoute(); });
+setInterval(() => {
+  if (pending && Date.now() - pending.sent > 9000) {
+    pending = null;
+    notice = '보드의 응답을 확인하지 못했습니다. 연결 상태를 확인하세요.';
+    clearNoticeLater(generation);
+  }
+  if (activeView === 'workspace') renderAngle();
+}, 500);
+updateRoute();

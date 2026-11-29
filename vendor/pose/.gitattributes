@@ -1,0 +1,5 @@
+# Distribute the upstream runtime and model byte-for-byte.
+*.mjs -text
+wasm/*.js -text
+wasm/*.wasm binary
+*.task binary

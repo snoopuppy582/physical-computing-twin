@@ -1,0 +1,285 @@
+const MODEL_DIR = new URL('./vendor/pose/', import.meta.url);
+const REFERENCE_KEY = 'workstation.camera.reference.v1';
+const PERIOD_MS = 180;
+const NEAR_RATIO = 1.2;
+const RELEASE_RATIO = 1.12;
+const HOLD_MS = 2500;
+let modelLoading = Promise.resolve();
+
+// The classic WASM loader uses a shared global while it boots. A quick stop /
+// restart or tab switch must finish that boot before creating the next task.
+function createDetector(isCurrent) {
+  const loading = modelLoading.then(async () => {
+    if (!isCurrent()) return null;
+    const {FilesetResolver,PoseLandmarker} = await import('./vendor/pose/vision_bundle.mjs');
+    const files = await FilesetResolver.forVisionTasks(new URL('wasm',MODEL_DIR).href);
+    if (!isCurrent()) return null;
+    return PoseLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:new URL('pose_landmarker_lite.task',MODEL_DIR).href},
+      runningMode:'VIDEO', numPoses:2, minPoseDetectionConfidence:0.5, minPosePresenceConfidence:0.55
+    });
+  });
+  modelLoading = loading.then(() => {}, () => {});
+  return loading;
+}
+
+async function cameraSignature(deviceId) {
+  if (!deviceId) return '';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(deviceId));
+  return Array.from(new Uint8Array(digest,0,8), b => b.toString(16).padStart(2,'0')).join('');
+}
+
+const positions = { nose: 0, leftEye: 2, rightEye: 5, leftEar: 7, rightEar: 8, leftShoulder: 11, rightShoulder: 12 };
+const pointOK = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
+  p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+
+// Normalize to image width so aspect ratio does not change the eye-line length.
+export function measurePose(poses, aspect) {
+  if (!poses?.length) return { reason: '얼굴을 찾는 중' };
+  if (poses.length !== 1) return { reason: '한 사람만 화면에 들어와 주세요' };
+  const points = {};
+  for (const [name, index] of Object.entries(positions)) {
+    const p = poses[0][index];
+    if (pointOK(p) && (p.visibility ?? 0) >= 0.6) points[name] = { x: p.x, y: p.y };
+  }
+  const { leftEye, rightEye, nose } = points;
+  if (!leftEye || !rightEye || !nose || !(aspect > 0)) return {points, reason: '두 눈이 보이도록 정면을 봐 주세요'};
+  const dx = leftEye.x - rightEye.x, dy = (leftEye.y - rightEye.y) / aspect;
+  const span = Math.hypot(dx, dy);
+  if (span < 0.018) return {points, reason: '얼굴이 작게 잡혀 측정을 기다립니다'};
+  const center = { x: (leftEye.x + rightEye.x) / 2, y: (leftEye.y + rightEye.y) / 2 };
+  const noseOffset = ((nose.x - center.x) * dx + (nose.y - center.y) / aspect * dy) / (span * span);
+  if (Math.abs(noseOffset) > 0.45 || Math.abs(dy) > span * 0.38) return {points, reason: '고개를 돌리는 동안 측정을 쉽니다'};
+  return {points, span};
+}
+
+export function angleGate(state, fixed) {
+  if (state?.connected && state.targetSaved) {
+    if (state.matched !== true) return {reason: '화면을 저장한 기울기에 맞춰 주세요'};
+    return {mode: 'imu', angle: Number.isFinite(state.angleDeg) ? state.angleDeg : null};
+  }
+  if (fixed) return {mode: 'fixed', angle: null};
+  return {reason: state?.connected ? '화면 기준각을 저장하거나 아래의 고정 화면 모드를 선택하세요' :
+    'IMU를 연결하거나 아래의 고정 화면 모드를 선택하세요'};
+}
+
+export function stableSpan(samples) {
+  if (samples.length < 4 || samples.at(-1).time - samples[0].time < 850) return null;
+  const sorted = samples.map(s => s.span).sort((a,b) => a-b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  return sorted.at(-1) - sorted[0] <= median * 0.1 ? median : null;
+}
+
+export function distanceState(ratio, now, last = {}) {
+  if (last.near && ratio >= RELEASE_RATIO) return {near: true, since: last.since};
+  if (ratio < NEAR_RATIO) return {near: false, since: null};
+  const since = last.since ?? now;
+  return {near: now - since >= HOLD_MS, since};
+}
+
+function validReference(ref) {
+  return ref?.v === 1 && ['imu','fixed'].includes(ref.mode) && ref.span >= .018 && ref.span <= 1 &&
+    Number.isFinite(ref.aspect) && ref.aspect > 0 && ref.aspect < 10 &&
+    pointOK(ref.points?.nose) && pointOK(ref.points?.leftEye) && pointOK(ref.points?.rightEye) &&
+    Object.values(ref.points).every(pointOK);
+}
+
+function drawOutline(ctx, width, height, points, reference) {
+  if (!points) return;
+  const coords = p => [(1-p.x)*width, p.y*height];
+  const color = reference ? '#b4c7bc' : '#19766b';
+  ctx.save();
+  ctx.strokeStyle = color; ctx.fillStyle = color;
+  ctx.lineWidth = reference ? 2.5 : 3.5;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (reference) ctx.setLineDash([6,5]);
+  // Only construct contours when both supporting landmarks are visible.
+  if (points.leftEar && points.rightEar && points.leftEye && points.rightEye) {
+    const [lx,ly]=coords(points.leftEar), [rx,ry]=coords(points.rightEar);
+    const [ex,ey]=coords(points.leftEye), [fx,fy]=coords(points.rightEye);
+    const radius=Math.hypot(rx-lx,ry-ly)/2;
+    ctx.beginPath();
+    ctx.ellipse((ex+fx)/2,(ey+fy)/2+radius*.13,radius,radius*1.24,Math.atan2(ry-ly,rx-lx),0,Math.PI*2);
+    if (!reference) {ctx.fillStyle='rgba(25,118,107,.06)';ctx.fill();ctx.fillStyle=color;}
+    ctx.stroke();
+  }
+  function line(names) {
+    ctx.beginPath();
+    let active = false;
+    for (const name of names) {
+      if (!points[name]) { active = false; continue; }
+      const [x,y] = coords(points[name]);
+      if (active) ctx.lineTo(x,y); else ctx.moveTo(x,y);
+      active = true;
+    }
+    ctx.stroke();
+  }
+  line(['leftShoulder','rightShoulder']);
+  line(['leftShoulder','leftEar']); line(['rightEar','rightShoulder']);
+  line(['leftEar','leftEye','nose','rightEye','rightEar']);
+  for (const p of Object.values(points)) {
+    const [x,y] = coords(p);
+    ctx.beginPath(); ctx.arc(x,y,reference ? 3 : 4,0,2*Math.PI); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function sameSetup(ref, gate, aspect, cameraId) {
+  if (Math.abs(aspect / ref.aspect - 1) > .025 || (ref.cameraId && cameraId && ref.cameraId !== cameraId))
+    return '카메라 구성이 바뀌었습니다. 작업 거리 기준을 다시 저장하세요.';
+  if (ref.mode !== gate.mode || (gate.mode === 'imu' && ref.angle !== null && gate.angle !== null && Math.abs(ref.angle-gate.angle) > 4))
+    return '화면 설정이 바뀌었습니다. 작업 거리 기준을 다시 저장하세요.';
+  return '';
+}
+
+export function mountVision(container, { getAngleState = () => null } = {}) {
+  container.innerHTML = `
+    <section class="wv-card" aria-label="웹캠 작업 거리">
+      <header class="wv-heading"><h2>작업 거리</h2><span data-vision="state" role="status">카메라 꺼짐</span></header>
+      <div class="wv-grid">
+        <div class="wv-plot">
+          <canvas data-vision="canvas" width="640" height="480" aria-label="현재 얼굴과 어깨 위치, 저장한 기준 윤곽"></canvas>
+          <p data-vision="empty" class="wv-empty">카메라를 켜면 상반신 윤곽이 나타납니다.</p>
+          <div class="wv-legend"><span>현재</span><span>저장한 기준</span></div>
+        </div>
+        <div class="wv-tools">
+          <div class="wv-metric"><span>기준 대비 얼굴 크기</span><strong data-vision="ratio">—</strong></div>
+          <p data-vision="cue" class="wv-cue" role="status">카메라 영상은 이 브라우저 안에서만 처리합니다.</p>
+          <button type="button" data-vision="start" class="wv-primary">카메라 켜기</button>
+          <label class="wv-fixed"><input type="checkbox" data-vision="fixed">IMU 없이 화면 각도를 고정하고 사용</label>
+          <button type="button" data-vision="save" disabled>작업 거리 기준 저장</button>
+          <button type="button" data-vision="clear" class="wv-clear" hidden>저장한 기준 지우기</button>
+        </div>
+      </div>
+    </section>`;
+  const el = key => container.querySelector(`[data-vision="${key}"]`);
+  const ui = Object.fromEntries(['canvas','empty','state','ratio','cue','start','save','fixed','clear'].map(k => [k,el(k)]));
+  const ctx = ui.canvas.getContext('2d');
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  const events = new AbortController();
+  let generation = 0, active = false, loaded = false, stream, detector, timer, reference = null;
+  let aspect = 4/3, points = null, samples = [], near = {}, sampleTime = null, setupKey = '', cameraId = '';
+  try { const saved = JSON.parse(localStorage.getItem(REFERENCE_KEY)); if (validReference(saved)) reference = saved; } catch {}
+  function status(title, cue) { if (ui.state.textContent !== title) ui.state.textContent=title; if (ui.cue.textContent !== cue) ui.cue.textContent=cue; }
+  function draw() {
+    ctx.clearRect(0,0,ui.canvas.width,ui.canvas.height);
+    if (active) {
+      drawOutline(ctx,ui.canvas.width,ui.canvas.height,reference?.points,true);
+      drawOutline(ctx,ui.canvas.width,ui.canvas.height,points,false);
+    }
+    ui.empty.hidden = Boolean(active && points && Object.keys(points).length);
+    ui.empty.textContent = active ? '얼굴과 어깨가 보이도록 앉아 주세요.' : '카메라를 켜면 상반신 윤곽이 나타납니다.';
+    ui.clear.hidden = !reference;
+  }
+  function resetWindow() { samples = []; near = {}; sampleTime = null; ui.ratio.textContent='—'; ui.save.disabled = true; }
+  function stop(message = '카메라 영상은 이 브라우저 안에서만 처리합니다.') {
+    generation++;
+    active = loaded = false;
+    clearTimeout(timer);
+    stream?.getTracks().forEach(t => t.stop()); stream = null;
+    video.pause(); video.srcObject = null;
+    detector?.close(); detector = null;
+    points=null; setupKey = ''; cameraId = '';
+    resetWindow(); draw();
+    ui.start.textContent='카메라 켜기'; status('카메라 꺼짐',message);
+  }
+  function gateNow() { return angleGate(getAngleState(), ui.fixed.checked); }
+  function sample(result, now) {
+    const measured = measurePose(result.landmarks, aspect);
+    const gate = gateNow();
+    const key = gate.mode ?? '';
+    points=measured.points ?? null;
+    if (key !== setupKey || (sampleTime !== null && now - sampleTime > 1200)) resetWindow();
+    setupKey=key;
+    if (gate.reason || measured.reason) {
+      resetWindow();
+      const reason = measured.reason || gate.reason;
+      status('비교 대기', reason);
+    } else {
+      sampleTime=now;
+      samples.push({time:now,span:measured.span});
+      samples=samples.filter(s => now-s.time <= 1600);
+      ui.save.disabled = stableSpan(samples) === null;
+      const mismatch = reference && sameSetup(reference,gate,aspect,cameraId);
+      if (reference && !mismatch) {
+        const ratio = measured.span/reference.span;
+        near=distanceState(ratio,now,near);
+        ui.ratio.textContent=Math.round(ratio*100)+'%';
+        status(near.near ? '거리 확인' : '기준 비교 중',near.near ?
+          '평소보다 화면에 가까워졌습니다. 거리를 확인하거나 글자를 키워 보세요.' :
+          '저장한 위치와 현재 얼굴 크기를 비교하고 있습니다.');
+      } else {
+        near={}; ui.ratio.textContent='—';
+        status('기준 설정',mismatch || '편한 거리에 앉아 정면을 보고 기준을 저장하세요.');
+      }
+    }
+    draw();
+  }
+  function loop(token) {
+    if (token !== generation || !loaded) return;
+    let previousTime = -1;
+    const run = () => {
+      if (token !== generation || !loaded) return;
+      if (video.readyState >= 2 && video.currentTime !== previousTime) {
+        previousTime=video.currentTime;
+        const now=performance.now();
+        try { sample(detector.detectForVideo(video,now),now); }
+        catch { stop('윤곽을 읽지 못했습니다. 카메라를 다시 켜 주세요.'); return; }
+      } else if (sampleTime !== null && performance.now()-sampleTime > 1500) {
+        resetWindow(); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
+      }
+      timer=setTimeout(run,PERIOD_MS);
+    };
+    run();
+  }
+  async function start() {
+    if (active) { stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { stop('카메라를 지원하는 브라우저에서 HTTPS로 접속하세요.'); return; }
+    const token=++generation;
+    active=true; ui.start.textContent='카메라 끄기'; status('카메라 연결 중','브라우저에서 카메라 접근을 허용해 주세요.');
+    try {
+      const incoming=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
+      if (token!==generation) { incoming.getTracks().forEach(t=>t.stop()); return; }
+      stream=incoming;
+      const track=incoming.getVideoTracks()[0];
+      const signature=await cameraSignature(track.getSettings().deviceId);
+      if (token!==generation) return;
+      cameraId=signature;
+      track.addEventListener('ended',()=>{if(token===generation) stop('카메라 연결이 끊겼습니다.');},{once:true});
+      video.srcObject=incoming; await video.play();
+      if (token!==generation) return;
+      aspect=video.videoWidth/video.videoHeight || 4/3;
+      ui.canvas.height=Math.round(ui.canvas.width/aspect);
+      ui.canvas.style.aspectRatio=String(aspect);
+      status('윤곽 모델 준비 중','처음 사용할 때 자세 모델을 불러옵니다.');
+      const local=await createDetector(()=>token===generation);
+      if (token!==generation) { local?.close(); return; }
+      detector=local; loaded=true;
+      loop(token);
+    } catch (err) {
+      if (token!==generation) return;
+      const msgs={NotAllowedError:'카메라 접근이 허용되지 않았습니다. 브라우저의 사이트 권한을 확인하세요.',NotFoundError:'연결된 카메라를 찾을 수 없습니다.',NotReadableError:'다른 앱이 카메라를 사용 중인지 확인하세요.'};
+      stop(msgs[err?.name] || '카메라 또는 자세 모델을 열지 못했습니다. 연결을 확인하고 다시 시도하세요.');
+    }
+  }
+  ui.start.addEventListener('click',start,{signal:events.signal});
+  ui.fixed.addEventListener('change',()=>{resetWindow();},{signal:events.signal});
+  ui.save.addEventListener('click',()=>{
+    const span=stableSpan(samples), gate=gateNow();
+    if (!active || !span || gate.reason || setupKey!==gate.mode || sampleTime===null || performance.now()-sampleTime>1000) return;
+    reference={v:1,span,aspect,points,mode:gate.mode,angle:gate.angle,cameraId};
+    try { localStorage.setItem(REFERENCE_KEY,JSON.stringify(reference)); } catch {}
+    near={}; draw(); status('기준 저장됨','현재 작업 거리와 윤곽을 기준으로 저장했습니다.');
+  },{signal:events.signal});
+  ui.clear.addEventListener('click',()=>{
+    reference=null; near={}; ui.ratio.textContent='—';
+    try { localStorage.removeItem(REFERENCE_KEY); } catch {}
+    draw(); status(active ? '기준 설정' : '카메라 꺼짐','저장한 기준을 지웠습니다.');
+  },{signal:events.signal});
+  window.addEventListener('pagehide',()=>stop(),{signal:events.signal});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden && active) stop('카메라를 일시 종료했습니다. 다시 켜서 이어서 측정하세요.');},{signal:events.signal});
+  draw();
+  return () => { events.abort(); stop(); container.replaceChildren(); };
+}
