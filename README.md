@@ -1,5 +1,12 @@
 # 실감피지컬컴퓨팅
 
+## 노트북 사용 환경
+
+[작업 환경 제어판](https://snoopuppy582.github.io/physical-computing-twin/twin-control.html?view=workspace)에서 화면 기울기와 작업 거리를 확인한다. 냉각 탭에서는 MSI 온도와 가상 팬을 조절한다.
+
+- **화면 기울기** — USB에 연결한 ESP32-S3와 MPU6050이 개인 EMQX로 보내는 값을 3D 노트북 화면에 반영한다. MSI에서는 온도 수집기를 실행한 뒤 보드 연결 버튼을 누른다. 다른 컴퓨터에서는 자신의 EMQX MQTT 계정으로 직접 접속한다. 화면 뒤에 센서를 붙인 다음 기준 각도를 저장하면, ±3° 안에서 2초간 유지될 때 보드 LED가 초록색으로 켜진다. 두 실습은 한 보드에서 동작한다. [부착 방향과 보드 설정](esp32/environment/README.md)
+- **작업 거리** — 카메라를 켜고 편한 위치에서 기준을 저장한다. 각도 센서 없이 시험할 때는 화면을 움직이지 않는 고정 화면 모드를 선택한다. [MediaPipe Pose Landmarker](https://github.com/google-ai-edge/mediapipe-samples/tree/main/examples/pose_landmarker/js)가 추정한 눈 사이 간격과 코·귀·어깨 윤곽을 현재 브라우저에서만 비교한다. 영상은 전송하지 않는다. 100%는 저장한 눈 사이 간격이고, 표시하는 변화율은 실제 거리(cm)나 경추 각도와 다르다.
+
 ## 중간 발표 · 냉각 거치대
 
 [냉각 거치대 3D 장면](https://snoopuppy582.github.io/physical-computing-twin/cooler.html) · [MQTT 제어판](https://snoopuppy582.github.io/physical-computing-twin/twin-control.html)

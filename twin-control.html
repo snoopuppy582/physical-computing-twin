@@ -106,7 +106,7 @@
             <button id="angle-save" type="button" disabled>현재 각도 저장</button>
             <button id="angle-resume" type="button" hidden>기준각 LED로 복귀</button>
           </div>
-          <details id="angle-setup" class="angle-mount"><summary>IMU 부착과 연결 방법</summary><p>덮개 뒷면에 기판을 평평하게 고정하세요. X축은 힌지와 나란히, Y축은 화면 위쪽, Z축은 덮개 바깥쪽을 향하게 둡니다. 선은 힌지에서 띄워 두세요.</p><p>MSI에서 온도 수집기를 실행한 뒤 연결하세요. 다른 기기에서는 EMQX에 직접 접속할 수 있습니다.</p></details>
+          <details id="angle-setup" class="angle-mount"><summary>IMU 부착과 연결 방법</summary><p>덮개 뒷면에 기판을 평평하게 고정하세요. X축은 힌지와 나란히, Y축은 화면 위쪽, Z축은 덮개 바깥쪽을 향하게 둡니다. 선은 힌지에서 띄워 두세요.</p><p>화면이 수직이면 0°이고, 위쪽을 뒤로 젖히면 값이 커집니다.</p><p>MSI에서 온도 수집기를 실행한 뒤 연결하세요. 다른 기기에서는 EMQX에 직접 접속할 수 있습니다.</p></details>
           <details class="angle-cloud">
             <summary>EMQX 직접 연결</summary>
             <form id="angle-cloud-form">
@@ -125,6 +125,6 @@
   <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><span>EMQX · WebSocket MQTT</span></footer>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
   <script type="module" src="cooler-control.js?v=thermal2"></script>
-  <script type="module" src="workspace-panel.mjs"></script>
+  <script type="module" src="workspace-panel.mjs?v=2"></script>
 </body>
 </html>

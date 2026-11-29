@@ -55,13 +55,15 @@ function statusText(sample) {
   if (pending) return '보드에서 명령을 확인하는 중입니다.';
   if (notice) return notice;
   if (!sample) {
+    if (connection === 'connected' && latest?.angleDeg === null && Date.now() - latest.at <= FRESH_MS)
+      return 'ESP32는 연결됐지만 유효한 각도가 없습니다. 센서의 네 선과 부착 방향을 확인하세요.';
     if (connection === 'connected') return '최근 각도 신호가 없습니다. 보드의 전원과 Wi-Fi를 확인하세요.';
     if (connection === 'reconnecting') return '보드와 다시 연결하는 중입니다.';
     return 'MSI에서 수집기를 실행한 뒤 화면 뒷면의 보드에 연결하세요.';
   }
   if (!Number.isFinite(sample.referenceDeg)) return '화면을 편한 위치에서 잠시 멈추고 현재 각도를 저장하세요.';
   if (sample.matched) return '저장한 화면 각도에 맞았습니다.';
-  const difference = sample.angleDeg - sample.referenceDeg;
+  const difference = (sample.angleDeg - sample.referenceDeg + 540) % 360 - 180;
   if (Math.abs(difference) <= 3) return '기준 각도 근처입니다. 화면을 잠시 멈춰 주세요.';
   return '저장한 위치보다 ' + (difference > 0 ? '뒤' : '앞') + '로 ' + formatAngle(Math.abs(difference)) + '° 기울었습니다.';
 }
@@ -112,7 +114,7 @@ async function attachBoard(method) {
   connection = 'connecting';
   renderAngle();
   try {
-    angleAPI ??= await import('./workspace-angle.mjs');
+    angleAPI ??= await import('./workspace-angle.mjs?v=2');
     if (token !== generation) return;
     const listeners = {
       onState(state) {
@@ -193,6 +195,7 @@ $('angle-resume').addEventListener('click', () => boardCommand('resumeReference'
 async function mountWorkspace() {
   if (!initializeModel) {
     initializeModel = import('./workspace-model.mjs').then(({mountScreenModel}) => {
+      if (activeView !== 'workspace') { initializeModel = null; return; }
       model = mountScreenModel($('screen-model'));
       displayedAngles = 'not-rendered';
       renderAngle();
@@ -203,7 +206,7 @@ async function mountWorkspace() {
   }
   model?.resize();
   // Prefill only public routing details. Credentials stay in the input fields.
-  import('./workspace-angle.mjs').then(api => {
+  import('./workspace-angle.mjs?v=2').then(api => {
     angleAPI = api;
     if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
     if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;

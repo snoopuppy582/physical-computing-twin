@@ -1,4 +1,4 @@
-"""Read-only loopback endpoint for the cooling stand's GitHub Pages dashboard."""
+"""Loopback bridge for the MSI environment dashboard."""
 
 import argparse
 import json
@@ -9,6 +9,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from sensors import read_temperatures
+from angle_gateway import AngleGateway, COMMAND_ID
 
 
 ADDRESS = ('127.0.0.1', 47831)
@@ -21,10 +22,15 @@ class TemperatureServer(ThreadingHTTPServer):
     allow_reuse_address = False
 
     def __init__(self):
+        self.angle = AngleGateway()
         super().__init__(ADDRESS, TemperatureHandler)
         self.sample_lock = threading.Lock()
         self.last_read = float('-inf')
         self.sample = None
+
+    def server_close(self):
+        self.angle.close()
+        super().server_close()
 
     def temperatures(self):
         # Read on demand. Multiple tabs share a sample and an idle panel costs no GPU queries.
@@ -36,7 +42,7 @@ class TemperatureServer(ThreadingHTTPServer):
 
 
 class TemperatureHandler(BaseHTTPRequestHandler):
-    def allowed_request(self):
+    def allowed_request(self, paths, *, origin_required=False):
         origin = self.headers.get('Origin')
         if self.headers.get('Host') != f'{ADDRESS[0]}:{ADDRESS[1]}':
             self.send_error(403)
@@ -44,11 +50,11 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         if origin:
             allowed = origin == PAGES_ORIGIN or LOCAL_ORIGIN.fullmatch(origin)
         else:
-            allowed = self.headers.get('Sec-Fetch-Site') != 'cross-site'
+            allowed = not origin_required and self.headers.get('Sec-Fetch-Site') != 'cross-site'
         if not allowed:
             self.send_error(403)
             return False
-        if self.path != '/temperatures':
+        if self.path not in paths:
             self.send_error(404)
             return False
         return True
@@ -63,16 +69,51 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
 
     def do_OPTIONS(self):
-        if self.allowed_request():
-            self.response_headers(204)
-            self.send_header('Access-Control-Allow-Methods', 'GET')
-            self.end_headers()
+        if not self.allowed_request(('/temperatures', '/angle', '/angle/reference'), origin_required=True):
+            return
+        method = 'POST' if self.path == '/angle/reference' else 'GET'
+        if self.headers.get('Access-Control-Request-Method', method) != method:
+            self.send_error(405)
+            return
+        self.response_headers(204)
+        self.send_header('Access-Control-Allow-Methods', method)
+        if method == 'POST':
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.end_headers()
 
     def do_GET(self):
-        if not self.allowed_request():
+        if not self.allowed_request(('/temperatures', '/angle')):
             return
-        data = json.dumps(self.server.temperatures(), allow_nan=False).encode('utf-8')
-        self.response_headers(200)
+        data = self.server.temperatures() if self.path == '/temperatures' else self.server.angle.snapshot()
+        self.write_json(200, data)
+
+    def do_POST(self):
+        if not self.allowed_request(('/angle/reference',), origin_required=True):
+            return
+        if self.headers.get_content_type() != 'application/json':
+            self.write_json(415, {'error': 'json-required'})
+            return
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 1 <= length <= 256:
+                raise ValueError
+            command = json.loads(self.rfile.read(length))
+            if not isinstance(command, dict) or set(command) != {'action', 'id'}:
+                raise ValueError
+            action, token = command['action'], command['id']
+            if action not in ('save', 'clear', 'resume') or not isinstance(token, str) or not COMMAND_ID.fullmatch(token):
+                raise ValueError
+        except (ValueError, UnicodeError):
+            self.write_json(400, {'error': 'invalid-command'})
+            return
+        if self.server.angle.publish(action, token):
+            self.write_json(202, {'id': token})
+        else:
+            self.write_json(503, {'error': 'board-unavailable'})
+
+    def write_json(self, status, payload):
+        data = json.dumps(payload, allow_nan=False).encode('utf-8')
+        self.response_headers(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
@@ -105,7 +146,7 @@ def main():
             return
         raise
     with server:
-        print('MSI 온도 수집 중. 이 창에서 Ctrl+C를 누르면 종료합니다.', flush=True)
+        print('MSI 작업 환경 연결 중. 이 창에서 Ctrl+C를 누르면 종료합니다.', flush=True)
         if args.open:
             webbrowser.open(PANEL_URL)
         try:

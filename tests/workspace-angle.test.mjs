@@ -13,7 +13,10 @@ test('valid zero degrees and a missing reference stay distinct; deny stale or in
   const sample = readAnglePacket(raw, now);
   assert.equal(sample.angleDeg, 0);
   assert.equal(sample.referenceDeg, null);
-  assert.equal(readAnglePacket({...raw, angle: null}, now), null);
+  const missing = readAnglePacket({...raw, angle: null}, now);
+  assert.equal(missing.angleDeg, null);
+  assert.equal(missing.stable, false);
+  assert.equal(readAnglePacket({...raw, angle: 'bad'}, now), null);
   assert.equal(normalizeAngle(sample, now + 7000), null);
   assert.equal(readAnglePacket({...raw, t: now + 2001}, now), null);
 });

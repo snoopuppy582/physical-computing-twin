@@ -12,11 +12,12 @@ function angleValue(n) {
 
 export function normalizeAngle(raw, now = Date.now()) {
   if (!raw || !Number.isSafeInteger(raw.at) || now - raw.at > FRESH_MS || raw.at > now + 2000 ||
-      !angleValue(raw.angleDeg) || !(raw.referenceDeg === null || angleValue(raw.referenceDeg)) ||
+      !(raw.angleDeg === null || angleValue(raw.angleDeg)) || !(raw.referenceDeg === null || angleValue(raw.referenceDeg)) ||
       typeof raw.matched !== 'boolean' || typeof raw.stable !== 'boolean' ||
       !['environment', 'flight', 'none'].includes(raw.ledOwner) || typeof raw.ledGreen !== 'boolean') return null;
-  return {at: raw.at, angleDeg: raw.angleDeg, referenceDeg: raw.referenceDeg, matched: raw.matched,
-    stable: raw.stable, ledOwner: raw.ledOwner, ledGreen: raw.ledOwner === 'environment' && raw.ledGreen,
+  const measured = raw.angleDeg !== null;
+  return {at: raw.at, angleDeg: raw.angleDeg, referenceDeg: raw.referenceDeg, matched: measured && raw.matched,
+    stable: measured && raw.stable, ledOwner: raw.ledOwner, ledGreen: measured && raw.ledOwner === 'environment' && raw.ledGreen,
     ack: typeof raw.ack === 'string' ? raw.ack : null, result: outcomes.includes(raw.result) ? raw.result : null};
 }
 
