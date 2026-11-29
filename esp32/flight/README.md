@@ -12,6 +12,6 @@
 
 보드는 TLS 8883, 웹페이지는 WSS 8084로 연결합니다. 토픽 `khu/pcomp/flight-202611300001/v2` 아래에서 보드는 `pose`와 `led/status`를 발행하고 `led`를 구독합니다. 웹페이지의 발행과 구독은 그 반대입니다.
 
-새 보드에 처음 설치할 때는 기판 또는 제조사 자료의 **RGB LED 데이터 핀**을 확인합니다. 예를 들어 GPIO38이라고 확인한 기판이라면 PowerShell에서 `& ".\보드 설정.cmd" --rgb-pin 38`로 실행합니다. 다음 USB 설정부터는 저장된 핀 번호를 그대로 사용합니다.
+수업 자료 「1-2 세션」 5쪽에서 내장 RGB LED의 데이터 핀은 GPIO48입니다. 해당 보드에 처음 설치할 때는 PowerShell에서 `& ".\보드 설정.cmd" --rgb-pin 48`로 실행합니다. 다른 기판이라면 제조사 자료에서 RGB 데이터 핀을 확인합니다. 다음 USB 설정부터는 저장된 핀 번호를 그대로 사용합니다.
 
 다른 PC에서는 `python -m pip install mpremote`로 USB 도구를 설치합니다. 포트를 직접 지정하는 예시는 `python setup_board.py --port COM5`입니다.
