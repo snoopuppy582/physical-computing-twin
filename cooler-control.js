@@ -169,6 +169,7 @@ function connect() {
         updateControls(live);
         $('send-state').textContent = live ? (mode === 'auto' ? '자동 제어 대기' : '출력을 선택해 주세요') : '연결 준비 중';
         if (live) {
+          $('viewer-state').textContent = '3D 장면의 연결을 기다립니다.';
           updateAutomatic(liveTemperatures(sample));
         } else {
           clearTimeout(throttle);
