@@ -91,22 +91,52 @@ function buildRig(model) {
     return [worldPosition(bones[side+'Arm']).distanceTo(elbow), worldPosition(bones[side+'Hand']).distanceTo(elbow)];
   });
   const seatedRest = capture();
+  const baseHeight=model.position.y;
+  const floor=()=>Math.min(worldPosition(bones.LeftFoot).y,worldPosition(bones.RightFoot).y);
+  const seatedFloor=floor();
+  let standing=false, lastLegs=null, lastSeen=-Infinity;
 
   function seatedPose(hand, frame, mapped) {
     restore(seatedRest);
     const frontPoint = index => trackedPoint(frame,index);
+    const legs=sides.map((side,i)=>{
+      const [hip,knee,ankle]=coherentPoints(mapped,[23+i,25+i,27+i],frontPoint);
+      if(!hip || !knee || !ankle)return null;
+      const thigh=knee.clone().sub(hip), shin=ankle.clone().sub(knee);
+      if(thigh.length()<.07 || shin.length()<.07)return null;
+      return [thigh.normalize(),shin.normalize()];
+    });
+    const now=performance.now();
+    if(legs.some(Boolean)){
+      lastLegs=legs;lastSeen=now;
+      const extension=legs.filter(Boolean).map(([a,b])=>Math.min(a.dot(b),-a.y,-b.y));
+      const score=Math.min(...extension);
+      if(score>.78)standing=true;
+      else if(score<.55)standing=false;
+    } else if(!frame && !mapped?.size || now-lastSeen>600){standing=false;lastLegs=null;}
+    model.position.y=baseHeight;
+    if(lastLegs) for(const [i,side] of sides.entries()){
+      const measured=lastLegs[i];
+      if(!measured && !standing)continue;
+      const [thigh,shin]=measured || [vec(0,-1,0),vec(0,-1,0)];
+      aim(bones[side+'UpLeg'],bones[side+'Leg'],thigh);
+      aim(bones[side+'Leg'],bones[side+'Foot'],shin);
+    }
+    if(lastLegs)model.position.y+=clamp(seatedFloor-floor(),-.13,.62);
     const [shoulderLeft,shoulderRight] = coherentPoints(mapped,[11,12],frontPoint);
     const [trunkLeft,trunkRight,hipLeft,hipRight] = coherentPoints(mapped,[11,12,23,24],frontPoint);
-    // Lower-body landmarks are often outside a laptop webcam. Keep the seated legs fixed.
     // With seated hips outside the frame, the relative approach cue can still
     // animate a small torso movement without claiming a measured spine angle.
+    let trunkRoll = 0;
     if (trunkLeft && trunkRight && hipLeft && hipRight) {
       const spine = trunkLeft.clone().add(trunkRight).sub(hipLeft).sub(hipRight);
       const lean = clamp(Math.atan2(spine.z, spine.y), -.4, 1.42);
-      const sway = clamp(-Math.atan2(spine.x, spine.y), -.22, .22);
+      const sway = clamp(-Math.atan2(spine.x, spine.y), -.85, .85);
+      trunkRoll = sway;
       axisRotation(bones.Spine, vec(1,0,0), lean*.58);
       axisRotation(bones.Spine1, vec(1,0,0), lean*.42);
-      axisRotation(bones.Spine1, vec(0,0,1), sway);
+      axisRotation(bones.Spine, vec(0,0,1), sway*.55);
+      axisRotation(bones.Spine1, vec(0,0,1), sway*.45);
     } else if (shoulderLeft && shoulderRight && Number.isFinite(frame?.leanCue)) {
       const lean = clamp(frame.leanCue, -1, 1) * .32;
       axisRotation(bones.Spine, vec(1,0,0), lean*.58);
@@ -115,7 +145,13 @@ function buildRig(model) {
     if (shoulderLeft && shoulderRight) {
       const axis = shoulderLeft.clone().sub(shoulderRight);
       axisRotation(bones.Spine2, vec(0,1,0), clamp(-Math.atan2(axis.z,axis.x), -.55, .55)*.65);
-      axisRotation(bones.Spine2, vec(0,0,1), clamp(Math.atan2(axis.y,axis.x), -.30, .30)*.75);
+      const shoulderRoll=clamp(Math.atan2(axis.y,axis.x),-.85,.85);
+      if (!hipLeft || !hipRight) {
+        axisRotation(bones.Spine,vec(0,0,1),shoulderRoll*.4);
+        axisRotation(bones.Spine1,vec(0,0,1),shoulderRoll*.35);
+        trunkRoll=shoulderRoll*.75;
+      }
+      axisRotation(bones.Spine2,vec(0,0,1),clamp(shoulderRoll-trunkRoll,-.28,.28));
       const [neckLeft,neckRight,earLeft,earRight] = coherentPoints(mapped,[11,12,7,8],frontPoint);
       if (neckLeft && neckRight && earLeft && earRight) {
         const headUp = earLeft.clone().add(earRight).sub(neckLeft).sub(neckRight);
@@ -138,11 +174,11 @@ function buildRig(model) {
   }
   function readPose(){
     const head=worldPosition(bones.Head), hip=worldPosition(bones.Hips);
-    return {right:worldPosition(bones.RightHand).y-worldPosition(bones.RightArm).y,
+    return {standing, headSide:head.x-hip.x, hipHeight:hip.y, right:worldPosition(bones.RightHand).y-worldPosition(bones.RightArm).y,
       left:worldPosition(bones.LeftHand).y-worldPosition(bones.LeftArm).y,
       headHeight:head.y-hip.y, headForward:head.z-hip.z};
   }
-  return { joints, seatedPose, capture, readPose };
+  return { joints, seatedPose, capture, readPose, get standing(){return standing;} };
 }
 
 const viewOffsets = {
@@ -300,6 +336,8 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
       const weight = 1 - Math.exp(-(now-lastPoseTime)/40);
       rig.joints.forEach((joint,i) => joint.quaternion.slerpQuaternions(from[i],to[i],weight));
     }
+    if (!rig.standing) {person.position.x=scanAnchor.position.x;person.position.z=scanAnchor.position.z;}
+    container.dataset.stance=rig.standing?'standing':'seated';
     lastPoseTime = tracking ? now : null;
   }
   function queuePose() {
@@ -451,9 +489,9 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     },
     setChairOffset({x=0,z=0} = {}) {
       const nextX = clamp(Number(x)||0,-.25,.25), nextZ = clamp(Number(z)||0,-.25,.25);
-      person.position.set(nextX,0,nextZ);
+      if(!rig?.standing)person.position.set(nextX,0,nextZ);
       studio.setChairOffset(nextX,nextZ);
-      scanAnchor.position.copy(person.position);
+      scanAnchor.position.set(nextX,0,nextZ);
       invalidate();
     },
     dispose() {

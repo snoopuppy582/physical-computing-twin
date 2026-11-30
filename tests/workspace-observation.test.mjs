@@ -36,7 +36,7 @@ test('camera packets contain sparse, confident raw pixels and the capture timest
   const packet = cameraObservation(input,source);
   assert.equal(packet.capturedAt,Math.round(performance.timeOrigin+12));
   assert.deepEqual(packet.landmarks[0],[0,.25,.3333,.8]);
-  assert.deepEqual(packet.landmarks.map(p=>p[0]),[0,2,5,7,8,13,14,15,16,23,24]);
+  assert.deepEqual(packet.landmarks.map(p=>p[0]),[0,2,5,7,8,13,14,15,16,23,24,25,26,27,28]);
   assert.equal(packet.sceneEpoch,'home-1');
   assert.equal(packet.engine,'worker');
   assert.equal(packet.inferenceMs,19);

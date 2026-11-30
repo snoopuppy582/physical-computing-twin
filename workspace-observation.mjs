@@ -1,6 +1,6 @@
 // Image coordinates are always the original camera pixels. The mirrored
 // self-preview is a display preference and must not enter camera geometry.
-const joints = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24];
+const joints = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15,16,23,24,25,26,27,28];
 const round = value => Math.round(value * 10000) / 10000;
 
 export function cameraObservation(result, {seq, timestamp, timing, width, height, epoch, camera}) {

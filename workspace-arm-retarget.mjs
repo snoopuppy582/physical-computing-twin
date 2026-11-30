@@ -41,14 +41,15 @@ function observedDirection(frame, start, end, metersPerImageHeight, boneLength) 
 
 // When a sleeve hides only the elbow, two visible endpoints still constrain
 // the arm. Choose the outward elbow solution for the avatar's bone lengths.
-function elbowFromWrist(frame, side, upperLength, forearmLength, metersPerImageHeight) {
+function elbowFromWrist(frame, side, upperLength, forearmLength, metersPerImageHeight, mapped) {
   const s = 11 + side, w = 15 + side;
   const shoulder = imagePoint(frame, s);
   const wrist = imagePoint(frame, w);
-  if (!shoulder || !wrist || !metersPerImageHeight) return null;
-  const target = wrist.sub(shoulder).multiplyScalar(metersPerImageHeight);
+  const spatial=mapped?.has(s) && mapped.has(w);
+  if (!spatial && (!shoulder || !wrist || !metersPerImageHeight)) return null;
+  const target = spatial ? mapped.get(w).clone().sub(mapped.get(s)) : wrist.sub(shoulder).multiplyScalar(metersPerImageHeight);
   const worldS = worldPoint(frame, s), worldW = worldPoint(frame, w);
-  if (worldS && worldW) target.z = Math.max(-.5, Math.min(.5, worldW.z - worldS.z));
+  if (!spatial && worldS && worldW) target.z = Math.max(-.5, Math.min(.5, worldW.z - worldS.z));
   if (target.length() < .04) return null;
   const distance = Math.max(Math.abs(upperLength - forearmLength) + .001,
     Math.min(upperLength + forearmLength - .001, target.length()));
@@ -69,10 +70,10 @@ export function armDirections(frame, side, upperLength, forearmLength, shoulderB
   const scale = span > .10 ? shoulderBreadth / span : null;
   const upper = mapDirection(mappedPoints,s,e) || observedDirection(frame, s, e, scale, upperLength);
   const forearm = mapDirection(mappedPoints,e,w) || observedDirection(frame, e, w, scale, forearmLength);
-  const inferred = !upper && !forearm && elbowFromWrist(frame, side, upperLength, forearmLength, scale);
+  const inferred = (!upper || !forearm) && elbowFromWrist(frame, side, upperLength, forearmLength, scale, mappedPoints);
   return {
-    upper: upper || inferred?.upper || null,
-    forearm: forearm || inferred?.forearm || null,
+    upper: inferred?.upper || upper || null,
+    forearm: inferred?.forearm || forearm || null,
     hand: observedDirection(frame, w, 19 + side)
   };
 }

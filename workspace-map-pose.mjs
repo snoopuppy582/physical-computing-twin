@@ -1,6 +1,6 @@
 import {Vector3} from './vendor/three/three.module.js';
 
-export const jointIDs = [0,2,5,7,8,11,12,13,14,15,16,23,24];
+export const jointIDs = [0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28];
 const posePairs = [[11,12],[11,13],[12,14],[13,15],[14,16]];
 
 export function mapPoints(joints = []) {

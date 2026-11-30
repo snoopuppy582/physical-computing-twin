@@ -1,7 +1,7 @@
 // Camera models project from the chair-centred scan frame into undistorted,
 // unmirrored image fractions. Lengths here are in scan units.
 const SLOTS = ['front', 'side', 'oblique'];
-const JOINT_IDS = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24];
+const JOINT_IDS = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15,16,23,24,25,26,27,28];
 const FRESH_MS = 1500;
 const FUSION_AGE_MS = 550;
 const ALIGN_MS = 90;
