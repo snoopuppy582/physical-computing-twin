@@ -1,3 +1,4 @@
+import {packetArmStatus} from './workspace-pose-overlay.mjs';
 import {createFusionClient} from './workspace-multiview-client.mjs';
 import {mountAuxCamera} from './workspace-side-host.mjs?v=ergonomics1';
 import {pageURL} from './cooler-core.mjs';
@@ -18,6 +19,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   let helpers = [];
 
   const histories = new Map(slots.map(slot=>[slot,new Map()]));
+  const armStatus=new Map();
   const ack = new Map();
   const channel = typeof BroadcastChannel==='function' ? new BroadcastChannel('desk-latency:'+room) : null;
   let session=null;
@@ -52,6 +54,9 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   const format=n=>Number.isFinite(n)?Math.max(0,Math.round(n))+' ms':'—';
   setInterval(()=>{
     for(const slot of slots){
+      const arm=armStatus.get(slot), current=arm && Date.now()-arm.time<1300;
+      const row=document.getElementById('arm-status-'+slot);
+      if(row)for(let i=0;i<2;i++)setText(row.cells[i+1],current?arm.status[i]:'대기');
       const el=document.getElementById('latency-'+slot);
       if(!el)continue;
       const history=histories.get(slot), last=Array.from(history.values()).at(-1);
@@ -107,7 +112,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   function changePlace(next, updateURL) {
     const changed = next !== mode;
     if (changed || !epoch) {
-      mode = next; ack.clear(); histories.forEach(h=>h.clear());
+      mode = next; ack.clear(); armStatus.clear(); histories.forEach(h=>h.clear());
       epoch = crypto.randomUUID();
       fusion?.close(); fusion = null;
       latest = empty(mode);
@@ -137,7 +142,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   }
   function onObservation(slot, packet, timing) {
     if (suspended) return;
-    if (!packet) { fusion?.update(slot,null); return; }
+    if (!packet) { armStatus.delete(slot);fusion?.update(slot,null); return; }
     const {width,height,landmarks,sceneEpoch,capturedAt} = packet;
     if (sceneEpoch !== epoch || !Number.isFinite(capturedAt) || !Array.isArray(landmarks) ||
         landmarks.length > 33 || ![width,height].every(n => Number.isSafeInteger(n) && n > 0 && n <= 16384) ||
@@ -146,6 +151,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
     if (timing.captureAt > now + 15 || now - timing.captureAt > 1500) return;
     // Every registration goes with the original capture, not whatever map pose
     // is current when the worker receives it. Never forward a map in away mode.
+    armStatus.set(slot,{time:timing.captureAt,status:packetArmStatus(landmarks)});
     if(session){
       const point=i=>landmarks.find(k=>k[0]===i);
       const rise=(s,w)=>point(s)&&point(w)?point(s)[2]-point(w)[2]:null;

@@ -1,6 +1,7 @@
 import {armJoints, isArmPointDetected, isArmPointVisible} from './workspace-arm-landmarks.mjs';
 import {mountChairCamera} from './workspace-chair-camera.mjs?v=desk-control';
 import {seatedLeanCue} from './workspace-seated-lean.mjs';
+import {drawBody,rightArmStatus,showArmStatus} from './workspace-pose-overlay.mjs';
 import {openPoseEngine} from './workspace-inference.mjs';
 import {cameraObservation, watchFrameTime} from './workspace-observation.mjs';
 import {createCameraMap} from './workspace-camera-map.mjs';
@@ -185,7 +186,7 @@ export function mountVision(container, {
         </div>
         <div class="wv-tracking" data-vision="tracking" hidden>
           <span class="wv-side wv-left">왼팔 <b data-vision="left-arm"></b></span>
-          <span class="wv-side wv-right">오른팔 <b data-vision="right-arm"></b></span>
+          <span data-vision="right-joints"></span><span class="wv-side wv-right">오른팔 <b data-vision="right-arm"></b></span>
           <p data-vision="wrist-guide" hidden>하늘색 선은 마우스 손의 손목에서 검지와 새끼손가락 중간으로 이어집니다.</p>
           <p data-vision="frame-help"></p>
         </div>
@@ -236,6 +237,8 @@ export function mountVision(container, {
   let generation = 0, active = false, loaded = false, stream, detector, timer, reference = null;
   let clock = null, observationSeq = 0;
   let aspect = 4/3, points = null, samples = [], near = {}, sampleTime = null, setupKey = '', cameraId = '';
+  let overlayPoints=null;
+  const jointStatus=el('right-joints');
   let lastFrame = null, frameAt = null, observedAt = null;
   let framePlace = null, wristAlignment = null, wristHand = null;
   let distanceRatio = null, arm = {}, chairAt = null;
@@ -279,7 +282,7 @@ export function mountVision(container, {
       chairState:state, chairAt});
   }
   function clearMotion() {
-    lastFrame = null; observedAt = null;
+    overlayPoints=null; lastFrame = null; observedAt = null;
     framePlace = null; wristAlignment = wristHand = null; wristTracker.reset();
     showArm();
     resetWindow();
@@ -299,9 +302,11 @@ export function mountVision(container, {
   }
   function draw() {
     ctx.clearRect(0,0,ui.canvas.width,ui.canvas.height);
+    showArmStatus(jointStatus,rightArmStatus(overlayPoints));
     if (active) {
       drawOutline(ctx,ui.canvas.width,ui.canvas.height,reference?.points,true);
-      drawOutline(ctx,ui.canvas.width,ui.canvas.height,points,false,wristAlignment ? wristHand : null);
+      drawBody(ctx,ui.canvas.width,ui.canvas.height,overlayPoints,true);
+      if(wristAlignment && points?.palm && points[wristHand+'Wrist'])drawOutline(ctx,ui.canvas.width,ui.canvas.height,{[wristHand+'Wrist']:points[wristHand+'Wrist'],palm:points.palm},false,wristHand);
     }
     wristGuide.hidden = !active || !wristAlignment;
     ui.clear.hidden = !reference;
@@ -338,6 +343,7 @@ export function mountVision(container, {
     framePlace = place;
     observedAt = Math.round(performance.timeOrigin + now);
     const landmarks = result.landmarks?.length === 1 ? result.landmarks[0] : null;
+    overlayPoints=landmarks;
     wristHand = ui.hand.value;
     wristAlignment = wristTracker.sample(landmarks, wristHand, video.videoWidth, video.videoHeight, now);
     const hasAnchor = landmarks && (isArmPointVisible(landmarks[11]) || isArmPointVisible(landmarks[12]) ||

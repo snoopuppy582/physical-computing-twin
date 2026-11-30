@@ -98,3 +98,6 @@
   .wv-tools { grid-template-columns: minmax(0, 1fr); }
   .wv-settings { border-left: 0; border-top: 1px solid var(--line, #dce4de); }
 }
+.camera-arm-summary { width:100%; margin:1rem 0; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.camera-arm-summary caption { text-align:left; font-weight:700; }
+.camera-arm-summary :is(th,td) { padding:.35rem .5rem; text-align:left; border-bottom:1px solid #cad8cf; }

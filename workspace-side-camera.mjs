@@ -1,3 +1,4 @@
+import {drawBody,rightArmStatus,showArmStatus} from './workspace-pose-overlay.mjs';
 import {openSideLink} from './workspace-side-link.mjs?v=multiview';
 import {createSidePostureTracker, createTorsoPostureTracker} from './workspace-side-math.mjs?v=ergonomics1';
 import {openPoseEngine} from './workspace-inference.mjs';
@@ -33,13 +34,20 @@ export function mountSideCamera(container, {token,role='side'}) {
       <section class="side-measure" aria-label="자세 추적">
         <div class="side-reading"><div><span>${oblique ? '관절 인식' : '어깨 기준 머리 위치'}</span><strong><output id="side-value">—</output></strong></div><span id="side-quality" role="status">카메라 꺼짐</span></div>
         ${oblique ? '' : '<div class="side-reading"><div><span>허리 · 몸통 기울기</span><strong><output id="side-torso">—</output></strong></div></div>'}
-        <div class="side-video-box" hidden><video id="side-preview" aria-label="촬영 미리보기" muted playsinline></video></div>
+        <div class="side-video-box" hidden><video id="side-preview" aria-label="촬영 미리보기" muted playsinline></video><canvas id="side-overlay" aria-hidden="true"></canvas></div>
+        <output id="side-joints" hidden></output>
         <p id="side-help" role="status" hidden></p>
       </section>
     </main>`;
   const el = id => container.querySelector('#side-' + id);
   const video = container.querySelector('video');
   const box = container.querySelector('.side-video-box');
+  const overlay=el('overlay'), ctx=overlay.getContext('2d'), joints=el('joints');
+  function draw(points){
+    ctx.clearRect(0,0,overlay.width,overlay.height);
+    drawBody(ctx,overlay.width,overlay.height,points);
+    showArmStatus(joints,rightArmStatus(points));
+  }
   const select = el('source');
   const startButton = el('start');
   const help = el('help');
@@ -54,13 +62,15 @@ export function mountSideCamera(container, {token,role='side'}) {
   let note = '', lastVideoTime = -1;
 
   function clearTracking() {
-    tracker.reset(); torsoTracker.reset();
+    draw(null);tracker.reset(); torsoTracker.reset();
     frameAt = -Infinity;
     sample = {quality:'no-pose', posture:null}; jointCount = 0;
     torsoSample = {quality:'no-pose', posture:null};
   }
   function update() {
     const age = performance.now() - frameAt;
+    joints.hidden=!stream;
+    if(age>MAX_FRAME_AGE)draw(null);
     let {quality, posture} = sample;
     const freshFrame = Boolean(stream && age >= 0 && age <= MAX_FRAME_AGE);
     const torsoQuality = !stream ? 'off' : freshFrame ? torsoSample.quality : 'no-pose';
@@ -91,7 +101,7 @@ export function mountSideCamera(container, {token,role='side'}) {
     const w=video.videoWidth, h=video.videoHeight;
     if (!w || !h || (width===w && height===h)) return;
     clearTracking(); map.reset();
-    width=w; height=h;
+    width=w; height=h;overlay.width=640;overlay.height=Math.max(1,Math.round(640*h/w));
     update();
   }
   listen(video,'resize',frameSize);
@@ -148,6 +158,7 @@ export function mountSideCamera(container, {token,role='side'}) {
             performance.now() - capture.timestamp < MAX_FRAME_AGE) {
           const packet = cameraObservation(result,{seq:++observationSeq,...capture,width:w,height:h,
             epoch:scene.epoch,camera:map.current(capture.timestamp,place)});
+          draw(result.landmarks?.length===1?result.landmarks[0]:null);
           jointCount = packet.landmarks.length;
           if (!oblique) {
             sample=tracker.sample(result.landmarks,w,h,capture.timestamp);
