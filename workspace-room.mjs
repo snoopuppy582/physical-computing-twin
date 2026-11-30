@@ -74,7 +74,21 @@ export async function loadWorkstationScan({renderer, onDirty, device, signal}) {
   const chair = new SplatMesh({fileBytes:chairBytes, fileName:'chair.spz', editable:false, raycastable:false});
   const fixed = new Group();
   const direction = new Vector3();
-  let spark;
+  let spark, retiring = false, released;
+  const pendingSorts = new Set();
+  // Spark also starts sorts internally (after a GPU readback or timeout).
+  // Its worker rejects outstanding jobs if dispose() terminates it mid-sort.
+  class RoomRenderer extends SparkRenderer {
+    async driveSort(...args) {
+      if (retiring) return;
+      const work = super.driveSort(...args);
+      pendingSorts.add(work);
+      try { await work; } finally { pendingSorts.delete(work); }
+    }
+    updateInternal(options) {
+      return retiring ? Promise.resolve() : super.updateInternal(options);
+    }
+  }
   let covers;
   try {
     await Promise.all([room.initialized, chair.initialized]);
@@ -85,7 +99,8 @@ export async function loadWorkstationScan({renderer, onDirty, device, signal}) {
     fixed.add(room, covers);
     align(fixed);
     align(chair);
-    spark = new SparkRenderer({renderer, onDirty});
+    spark = new RoomRenderer({renderer, onDirty:() => { if (!retiring) onDirty(); },
+      enableLod:false, enableDriveLod:false});
     return {fixed, chair, spark, updateCutaway, dispose};
   } catch (error) {
     dispose();
@@ -111,15 +126,21 @@ export async function loadWorkstationScan({renderer, onDirty, device, signal}) {
     room.updateVersion();
   }
   function dispose() {
+    if (retiring) return released;
+    retiring = true;
     fixed.removeFromParent();
     chair.removeFromParent();
     spark?.removeFromParent();
-    spark?.dispose();
-    room.dispose();
-    chair.dispose();
-    if (covers) {
-      for (const mesh of covers.children) mesh.geometry.dispose();
-      covers.children[0]?.material.dispose();
+    function releaseResources() {
+      spark?.dispose();
+      room.dispose();
+      chair.dispose();
+      if (covers) {
+        for (const mesh of covers.children) mesh.geometry.dispose();
+        covers.children[0]?.material.dispose();
+      }
     }
+    released = Promise.allSettled([...pendingSorts]).then(releaseResources);
+    return released;
   }
 }

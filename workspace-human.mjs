@@ -220,6 +220,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   const overlay = createMapOverlay();
   scene.add(person, scanAnchor, overlay.root);
   let activePlace, placeRevision = 0, loadController;
+  const retiringRooms = new Set();
   let roomScan, roomLoad, skeletonView, requestedChair = 'scan', bodyMode = 'human';
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .05, 35);
   const controls = new OrbitControls(camera, canvas);
@@ -244,6 +245,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     }
     skeletonView?.update();
     renderer.render(scene,camera);
+    if (roomScan?.spark.activeSplats > 0 && container.dataset.roomState === 'rendering') roomState('ready');
   }
   function invalidate() {
     if (!disposed && !raf) raf = requestAnimationFrame(render);
@@ -319,7 +321,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     loadController = new AbortController();
     const signal = loadController.signal;
     roomState('loading');
-    roomLoad = import('./workspace-room.mjs?v=3')
+    roomLoad = import('./workspace-room.mjs?v=4')
       .then(module => module.loadWorkstationScan({renderer,onDirty:invalidate,device,signal}))
       .then(scan => {
         if (disposed || revision !== placeRevision) { scan.dispose(); return false; }
@@ -327,7 +329,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
         scene.add(scan.fixed, scan.spark);
         scanAnchor.add(scan.chair);
         applyChair();
-        roomState('ready');
+        roomState('rendering');
         return true;
       }).catch(() => {
         if (!disposed && revision === placeRevision) {
@@ -348,6 +350,13 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     queuePose();
     return count;
   }
+  function retireRoom() {
+    if (!roomScan) return;
+    const cleanup = roomScan.dispose();
+    roomScan = null;
+    retiringRooms.add(cleanup);
+    cleanup.finally(() => retiringRooms.delete(cleanup));
+  }
   function setPlace(value) {
     if (!['home','away'].includes(value) || disposed || value === activePlace) return;
     activePlace = value;
@@ -355,8 +364,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     ++placeRevision;
     loadController?.abort();
     roomLoad = null;
-    roomScan?.dispose();
-    roomScan = null;
+    retireRoom();
     setMapJoints([]);
     applyChair();
     if (value === 'home') ensureRoom();
@@ -446,12 +454,12 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
       observer.disconnect();
       controls.dispose();
       loadController?.abort();
-      roomScan?.dispose();
+      retireRoom();
       overlay.dispose();
       skeletonView?.dispose();
       disposeResources(scene);
       key.shadow.dispose();
-      renderer.dispose();
+      Promise.allSettled([...retiringRooms]).then(() => renderer.dispose());
       canvas.remove();
     }
   };

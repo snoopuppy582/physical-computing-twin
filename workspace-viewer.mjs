@@ -19,7 +19,7 @@ let bodyMode = 'human', view = 'three-quarter';
 let signal, duty, ack, lastCommand, lastReport, broker;
 let sceneError, scanState, humanState, contextLost;
 let lastFrame, lastHand, lastZ, lastAngle, lastLid, lastDuty;
-let place, lastJoints;
+let place, lastJoints, placeOpenedAt;
 const state = new Map();
 const linked = new Set();
 
@@ -37,8 +37,10 @@ function value(n) { return Number.isFinite(n) ? number.format(n) : '—'; }
 function initialPlace() {
   const explicit = new URL(location.href).searchParams.get('place');
   if (explicit === 'away' || explicit === 'home') return explicit;
-  try { return localStorage.getItem('desk-twin.place.v1.' + room) === 'away' ? 'away' : 'home'; }
-  catch { return 'home'; }
+  try {
+    const saved = localStorage.getItem('desk-twin.place.v1.' + room);
+    return saved === 'away' || saved === 'home' ? saved : null;
+  } catch { return null; }
 }
 
 function selectPlace(mode, updateURL) {
@@ -107,7 +109,7 @@ function updateSceneStatus() {
   const message = contextLost ? '3D 화면 복구 중' : sceneError || (humanState === 'loading' ? '인체 불러오는 중' : '');
   write('scene-status', message);
   if ($('scene-status')) $('scene-status').hidden = !message;
-  const roomMessage = scanState === 'loading' && !sceneError && !contextLost ? '방 스캔 불러오는 중' :
+  const roomMessage = ['loading','rendering'].includes(scanState) && !sceneError && !contextLost ? '방 스캔 불러오는 중' :
     scanState === 'fallback' && !sceneError ? '방 스캔을 열지 못해 기본 장면을 표시합니다.' : '';
   write('room-status', roomMessage);
   if ($('room-status')) $('room-status').hidden = !roomMessage;
@@ -281,7 +283,7 @@ function tick() {
 
 async function loadScene(token) {
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=multiview1');
+    const {mountHuman} = await import('./workspace-human.mjs?v=multiview2');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
       onStatus({state, message}) {
@@ -314,6 +316,10 @@ async function loadScene(token) {
 
 function start() {
   room = roomFromURL(location.href);
+  // Old control tabs replay their original location when a viewer joins.
+  // A local location choice takes priority over that replay.
+  const linkedPlace = initialPlace();
+  placeOpenedAt = linkedPlace ? Date.now() : 0;
   const token = ++generation;
   write('room-label', room);
   state.clear();
@@ -326,7 +332,7 @@ function start() {
   sceneError = '';
   contextLost = false;
   place = undefined;
-  selectPlace(initialPlace(),false);
+  selectPlace(linkedPlace || 'home',false);
   lastLid = lastAngle = lastFrame = lastZ = lastDuty = lastHand = undefined;
   selectControls();
   updateLink();
@@ -340,7 +346,7 @@ function start() {
     if (meta.connected) linked.add(group); else linked.delete(group);
     updateLink();
     const now = Date.now();
-    if (group === 'location' && data) selectPlace(data.mode,true);
+    if (group === 'location' && data && meta.updatedAt >= placeOpenedAt) selectPlace(data.mode,true);
     else if (group === 'multiview') renderMultiview(now);
     else if (group === 'pose') renderPose(now);
     else if (group === 'side-posture') renderSidePosture(now);

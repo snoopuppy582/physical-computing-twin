@@ -1,6 +1,7 @@
 /*
  * Real peer + WebGL acceptance test for the three-camera desk twin.
  * node tests/workspace-multicam.cjs <base-url/> <front-photo> <side-photo> <oblique-photo>
+ * Optionally append two independently rendered room views (front, side) to check live registration and loss.
  * Use unrelated-to-the-room photos that each contain one visible person.
  * Three independent storage partitions feed actual browser capture/inference.
  * Only the camera API is replaced. No camera permission or private room photo is required.
@@ -13,6 +14,17 @@ const {chromium} = require('playwright');
 function installCamera(role) {
   if (window !== window.top || !navigator.mediaDevices) return;
   const state = window.multicamTest = {role, opens:0, blocked:false, peers:[], packets:0, maxPacket:0, observations:0, observationBytes:0};
+  state.mapResults = [];
+  const NativeWorker = window.Worker;
+  window.Worker = class extends NativeWorker {
+    constructor(url, options) {
+      super(url, options);
+      if (options?.name === 'room-registration') this.addEventListener('message', ({data})=>{
+        state.mapResults.push({localized:Boolean(data.camera),at:Date.now()});
+        if(state.mapResults.length>200) state.mapResults.shift();
+      });
+    }
+  };
   const RealPeer = RTCPeerConnection;
   window.RTCPeerConnection = class extends RealPeer {
     constructor(...args) { super(...args); state.peers.push(this); }
@@ -33,12 +45,24 @@ function installCamera(role) {
     if (!constraints.video || constraints.audio || !location.pathname.endsWith('/twin-control.html')) {
       throw Error('Unexpected media request');
     }
-    const photo = new Image();
+    let photo = new Image();
     photo.src = new URL('__multicam_fixture__', location.href);
     await photo.decode();
     const canvas = document.createElement('canvas');
     canvas.width=640; canvas.height=480;
     const ctx=canvas.getContext('2d');
+    const person=photo;
+    state.useRoom=async enable=>{
+      if (enable) {
+        const room=new Image();
+        room.src=new URL('__multicam_room_fixture__', location.href);
+        await room.decode();
+        photo=room;
+      } else photo=person;
+      canvas.width=enable?photo.naturalWidth:640;
+      canvas.height=enable?photo.naturalHeight:480;
+      draw();
+    };
     function draw() {
       const scale = Math.min(canvas.width / photo.naturalWidth, canvas.height / photo.naturalHeight);
       const w=photo.naturalWidth*scale, h=photo.naturalHeight*scale;
@@ -108,7 +132,7 @@ async function samplePerformance(host, roles) {
 }
 async function main() {
   const [base,...photos]=process.argv.slice(2);
-  if (!base||photos.length!==3) throw Error('Supply base URL and one person image per view: front, side, oblique.');
+  if (!base||![3,5].includes(photos.length)) throw Error('Supply 3 people images, plus optionally 2 independent map holdout views.');
   const roles=['front','side','oblique'];
   const room='multi-'+randomUUID();
   const url=(file,query)=>new URL(file+'?'+new URLSearchParams(query)+'#room='+room,base).href;
@@ -125,6 +149,10 @@ async function main() {
       context.setDefaultTimeout(85000);
       const bytes=readFileSync(photos[i]);
       await context.route('**/__multicam_fixture__',route=>route.fulfill({body:bytes,contentType:bytes[0]===0x89?'image/png':'image/jpeg'}));
+      if (photos[i+3]) {
+        const holdout=readFileSync(photos[i+3]);
+        await context.route('**/__multicam_room_fixture__',route=>route.fulfill({body:holdout,contentType:'image/png'}));
+      }
       await context.addInitScript(installCamera,role);
       context.on('page',page=>page.on('pageerror',error=>errors.push(error.message)));
       const page=pages[role]=await context.newPage();
@@ -236,10 +264,22 @@ async function main() {
     await viewer.locator('#human-model[data-place="home"][data-room-state="ready"]').waitFor();
     await host.waitForFunction(()=>multicamSamples.some(s=>s.mode==='home' && s.observed===3),null,waitOptions);
     assert.ok(privacyPaths(paths.viewer).some(path=>path.endsWith('.spz')),'home scan not requested');
+    await Promise.all(roles.map(role=>pages[role].waitForFunction(()=>multicamTest.mapResults.length>=4,null,waitOptions)));
+    for (const role of roles) assert.ok(await pages[role].evaluate(()=>multicamTest.mapResults.every(s=>!s.localized)));
     const latest=await host.evaluate(()=>multicamSamples.filter(s=>s.mode==='home'&&s.observed===3).at(-1));
     assert.equal(latest.localized,0,'independent person fixture falsely localized to private home');
     assert.equal(latest.joints.length,0);
     results.unrelatedHomeFramesWorldJoints=0;
+    if (photos.length===5) {
+      const mapped=[host,side];
+      await Promise.all(mapped.map(page=>page.evaluate(()=>multicamTest.useRoom(true))));
+      await Promise.all(mapped.map(page=>page.waitForFunction(()=>multicamTest.mapResults.at(-1)?.localized,null,waitOptions)));
+      const matchedAt=Date.now();
+      await Promise.all(mapped.map(page=>page.evaluate(()=>multicamTest.useRoom(false))));
+      await Promise.all(mapped.map(page=>page.waitForFunction(after=>{const r=multicamTest.mapResults.at(-1);return r&&r.at>after+2000&&!r.localized;},matchedAt,waitOptions)));
+      await active(host,3);
+      results.independentRenderedRoomViewsMatchedThenLost=2;
+    }
 
     await oblique.close();
     await Promise.all([active(host,2),observerCount(viewer,2)]);
@@ -266,6 +306,7 @@ async function main() {
         text:[...document.querySelectorAll('#multiview-inputs,#multiview-status,#map-tracking-status,#side-state,#oblique-state,#side-quality,#side-link-state,#viewer-map-status,#side-help')]
           .map(el=>[el.id,el.textContent,el.dataset]),
         engine:document.getElementById('human-model')?.dataset,
+        map:window.multicamTest?.mapResults?.slice(-4),
         latest:window.multicamSamples?.slice(-1).map(({joints,...s})=>({...s,joints:joints.length}))
       })).catch(()=>null);
       console.error(JSON.stringify({name,status}));
