@@ -15,7 +15,7 @@ let modelLoading = Promise.resolve();
 
 // The classic WASM loader uses a shared global while it boots. A quick stop /
 // restart or tab switch must finish that boot before creating the next task.
-function createDetector(isCurrent) {
+export function createDetector(isCurrent) {
   const loading = modelLoading.then(async () => {
     if (!isCurrent()) return null;
     const {FilesetResolver,PoseLandmarker} = await import('./vendor/pose/vision_bundle.mjs');

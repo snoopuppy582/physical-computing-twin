@@ -2,6 +2,33 @@
   max-width: 1150px;
 }
 
+html[data-camera-helper] #control-root, #camera-helper-root[hidden], .side-control [hidden] { display: none; }
+#camera-helper-root > h1:first-child, #camera-helper-root > h1:first-child + p { margin: 24px; }
+.side-control {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 14px 24px;
+  margin-bottom: 16px; padding: 18px 22px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+}
+.side-control .side-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 30px; }
+.side-summary h2 { margin: 0; font-size: 18px; }
+.side-summary p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+.side-distance-reading { display: grid; gap: 1px; }
+.side-distance-reading > span { color: #4b6458; font-size: 12px; }
+.side-distance-reading > span small { margin-left: 3px; font-size: 11px; }
+.side-distance-reading strong { color: #245a48; font: 650 23px/1.25 system-ui,sans-serif; font-variant-numeric: tabular-nums; }
+.side-distance-reading strong small { font-size: 13px; }
+.side-invite-actions, .side-invite-links { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.side-control button, #side-link { padding: 8px 12px; border: 1px solid #b8cbc0; border-radius: 7px; background: #fff; color: #254a3b; font: inherit; font-size: 13px; font-weight: 600; }
+#side-invite-start { color: #fff; background: #256352; border-color: #256352; }
+.side-invite, .side-help { grid-column: 1/-1; }
+.side-invite { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; border-top: 1px solid var(--line); padding-top: 14px; }
+.side-invite > img { display: block; width: 144px; height: 144px; image-rendering: pixelated; }
+.side-invite p, .side-help { color: #486456; line-height: 1.55; font-size: 13px; margin: 0; }
+.side-invite-links { margin-top: 8px; }
+#side-copy-status { color: #4b6458; font-size: 12px; }
+@media (max-width: 600px) {
+  .side-control { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 12px; }
+}
+
 .dashboard-heading h1 {
   max-width: 100%;
   font-size: clamp(25px, 3.2vw, 41px);

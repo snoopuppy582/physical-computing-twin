@@ -6,7 +6,7 @@ import {createWorkspaceReceiver} from './workspace-sync.mjs';
 const $ = id => document.getElementById(id);
 const stage = $('human-model');
 const number = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:1});
-const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal']);
+const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal', 'side-distance']);
 const chairLabels = {
   nearer:'앞으로', farther:'뒤로', stationary:'제자리', 'body-only':'상체만 접근',
   acquiring:'기준 확인 중', lost:'추적 끊김 · 위치 유지', 'camera-moved':'화면 이동 · 위치 유지'
@@ -71,6 +71,21 @@ function renderPose(now) {
     if (Number.isFinite(metrics.height)) wrist += ' / ' + (Math.abs(metrics.height) < .05 ? '팔꿈치 높이' : direction(metrics.height, '위', '아래'));
   }
   write('hand-status', wrist);
+}
+
+function renderSideDistance(now) {
+  const sample = state.get('side-distance');
+  let label = '—';
+  if (fresh(sample?.at, now, 3500)) {
+    if (sample.quality === 'estimated' && Number.isFinite(sample.cm) && sample.cm > 0 && sample.cm <= 300) {
+      label = '약 ' + Math.round(sample.cm) + ' cm';
+    } else if (sample.quality === 'calibrating') {
+      label = '기준점 설정 중';
+    } else if (sample.quality === 'no-eye') {
+      label = '눈 인식 대기';
+    }
+  }
+  write('side-distance-status', label);
 }
 
 function renderChair(now) {
@@ -184,6 +199,7 @@ stage.addEventListener('webglcontextrestored', () => {
 function tick() {
   const now = Date.now();
   renderPose(now);
+  renderSideDistance(now);
   renderChair(now);
   renderAngle(now);
   renderThermal(now);
@@ -261,6 +277,7 @@ function start() {
     updateLink();
     const now = Date.now();
     if (group === 'pose') renderPose(now);
+    else if (group === 'side-distance') renderSideDistance(now);
     else if (group === 'chair') renderChair(now);
     else if (group === 'angle' || group === 'lid') renderAngle(now);
     else if (group === 'thermal') renderThermal(now);

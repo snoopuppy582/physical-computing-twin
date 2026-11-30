@@ -7,11 +7,13 @@
   <meta name="description" content="3D 트윈에 연결할 카메라와 화면 기울기 센서를 설정하고 냉각과 작업 소리를 조절합니다.">
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
-  <link rel="stylesheet" href="workspace-panel.css?v=desk-control">
+  <script>if (new URLSearchParams(location.search).get('view') === 'camera') document.documentElement.dataset.cameraHelper = 'true';</script>
+  <link rel="stylesheet" href="workspace-panel.css?v=side-camera">
   <link rel="stylesheet" href="workspace-vision.css?v=desk-control">
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
 <body class="desk-control">
+  <div id="control-root">
   <header class="topbar">
     <a class="brand" id="brand-link" href="cooler.html"><span class="brand-symbol" aria-hidden="true">◈</span><span>내 책상<small>DESK TWIN</small></span></a>
     <nav>
@@ -106,6 +108,25 @@
     </section>
     </div>
     <div id="workspace-panel" hidden>
+      <section class="side-control" aria-labelledby="side-title">
+        <div class="side-summary">
+          <div><h2 id="side-title">측면 카메라</h2><p id="side-state" role="status">연결 전</p></div>
+          <div class="side-distance-reading"><span>눈과 화면 사이 거리 <small>측면 추정</small></span><strong><span id="side-cm">—</span> <small>cm</small></strong></div>
+        </div>
+        <div class="side-invite-actions">
+          <button id="side-invite-start" type="button">측면 카메라 연결</button>
+          <button id="side-retry" type="button" hidden>다시 연결</button>
+          <button id="side-invite-stop" type="button" hidden>연결 종료</button>
+        </div>
+        <div id="side-invite" class="side-invite" hidden>
+          <img id="side-qr" alt="측면 카메라 초대 QR" width="144" height="144" hidden>
+          <div><p>옆에 고정한 기기에서 QR이나 초대 링크를 여세요.</p>
+            <div class="side-invite-links"><button id="side-copy" type="button">링크 복사</button><a id="side-link" target="_blank" rel="noopener noreferrer">촬영 링크 열기 ↗</a></div>
+            <span id="side-copy-status" role="status"></span>
+          </div>
+        </div>
+        <p id="side-help" class="side-help" role="status" hidden></p>
+      </section>
       <div id="vision-panel" class="workspace-vision-slot" aria-label="카메라 보정"></div>
       <div class="chair-setting">
         <label for="chair-position">의자 수동 배치</label>
@@ -151,8 +172,9 @@
     </div>
   </main>
   <footer class="footer"><span>문건호 · 실감피지컬컴퓨팅</span><a href="flight.html">비행기와 ESP32 실습</a></footer>
+  </div>
+  <main id="camera-helper-root" hidden></main>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="cooler-control.js?v=desk-control"></script>
-  <script type="module" src="workspace-panel.mjs?v=desk-control"></script>
+  <script type="module" src="workspace-control-entry.mjs?v=side-camera"></script>
 </body>
 </html>
