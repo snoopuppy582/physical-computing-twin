@@ -69,9 +69,13 @@ export function armDirections(frame, side, upperLength, forearmLength, shoulderB
   const span = left && right ? left.distanceTo(right) : 0;
   const scale = span > .10 ? shoulderBreadth / span : null;
   const upper = mapDirection(mappedPoints,s,e) || observedDirection(frame, s, e, scale, upperLength);
-  const forearm = mapDirection(mappedPoints,e,w) || observedDirection(frame, e, w, scale, forearmLength);
+  const mappedForearm = mapDirection(mappedPoints,e,w);
+  const forearm = mappedForearm || observedDirection(frame, e, w, scale, forearmLength);
   const inferred = (!upper || !forearm) && elbowFromWrist(frame, side, upperLength, forearmLength, scale, mappedPoints);
   return {
+    wristInput: inferred ? (mappedPoints?.has(s)&&mappedPoints.has(w)?'map':'front') :
+      mappedForearm ? 'map' : forearm ? 'front' : null,
+    elbowEstimated:Boolean(inferred),
     upper: inferred?.upper || upper || null,
     forearm: inferred?.forearm || forearm || null,
     hand: observedDirection(frame, w, 19 + side)

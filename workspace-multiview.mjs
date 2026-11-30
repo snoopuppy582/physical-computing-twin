@@ -216,7 +216,9 @@ export function createMultiViewFusion() {
             renderedSources[ray.slot]=Math.min(renderedSources[ray.slot] ?? Infinity,ray.sourceTime);
           }
           const [x,y,z]=result.point;
-          joints.push({i,x,y,z,views:result.views,reprojection:result.reprojection});
+          const joint={i,x,y,z,views:result.views,reprojection:result.reprojection};
+          if(i===16) joint.sources=result.contributors.map(ray=>ray.slot);
+          joints.push(joint);
         }
         // Respect a failed 3-view fit (conflicting pairs) instead of silently
         // accepting one of the rejected pair-only hypotheses from that capture.

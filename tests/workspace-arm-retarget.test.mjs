@@ -43,3 +43,12 @@ test('a visible shoulder and wrist constrain a hidden elbow; a missing wrist can
   assert.equal(arm(frame, 0).forearm, null);
   assert.ok(arm(frame, 1).forearm.y > .99);
 });
+
+test('right wrist provenance follows the vector used for the forearm', () => {
+  const frame=pose(false,true);
+  assert.equal(arm(frame,1).wristInput,'front');
+  frame.landmarks[14]=null;
+  assert.equal(arm(frame,1).elbowEstimated,true);
+  frame.landmarks[16]=null;
+  assert.equal(arm(frame,1).wristInput,null);
+});

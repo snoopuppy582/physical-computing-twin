@@ -290,8 +290,8 @@ export function mountVision(container, {
     onPose(null);
   }
   function showTracking(poseCount) {
-    const left = armTrackingState(lastFrame?.landmarks, 'left');
-    const right = armTrackingState(lastFrame?.landmarks, 'right');
+    const left = armTrackingState(overlayPoints, 'left');
+    const right = armTrackingState(overlayPoints, 'right');
     const help = poseCount > 1 ? '한 사람만 화면에 들어와 주세요.' :
       left === '추적 중' && right === '추적 중' ? '' :
         '손을 들었을 때 손목과 팔꿈치가 영상에 보이도록 뒤로 조금 물러나세요.';

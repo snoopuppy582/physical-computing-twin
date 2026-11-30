@@ -1,5 +1,5 @@
 import {packetArmStatus} from './workspace-pose-overlay.mjs';
-import {createFusionClient} from './workspace-multiview-client.mjs';
+import {createFusionClient} from './workspace-multiview-client.mjs?v=wrist-source1';
 import {mountAuxCamera} from './workspace-side-host.mjs?v=ergonomics1';
 import {pageURL} from './cooler-core.mjs';
 
@@ -20,6 +20,9 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
 
   const histories = new Map(slots.map(slot=>[slot,new Map()]));
   const armStatus=new Map();
+  const wristOutput=document.getElementById('rendered-right-wrist');
+  let lastWristAck=0;
+  function showWrist(text){if(wristOutput)setText(wristOutput,text);}
   const ack = new Map();
   const channel = typeof BroadcastChannel==='function' ? new BroadcastChannel('desk-latency:'+room) : null;
   let session=null;
@@ -45,6 +48,13 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   });
   if(channel) channel.onmessage=({data})=>{
     if(data?.epoch!==epoch || !Number.isFinite(data.drawn))return;
+    if(Object.hasOwn(data,'rightWrist') && Date.now()-data.drawn<1500 && data.drawn>=lastWristAck){
+      lastWristAck=data.drawn;
+      const wrist=data.rightWrist;
+      const labels=slots.filter(slot=>wrist?.slots?.includes(slot)).map(slot=>names[slot]);
+      const label=labels.join(' + ') || '카메라';
+      showWrist(wrist ? label+(wrist.mode==='map'?' (공간 복원)':'')+(wrist.elbowEstimated?' · 팔꿈치 추정':'') : '손목 입력 없음');
+    }
     if(session && data.pose)session.renders.push({at:data.drawn,times:data.times,pose:data.pose});
     for(const slot of slots){
       const time=data.times?.[slot], frame=histories.get(slot).get(time);
@@ -53,6 +63,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   };
   const format=n=>Number.isFinite(n)?Math.max(0,Math.round(n))+' ms':'—';
   setInterval(()=>{
+    if(Date.now()-lastWristAck>=1500) showWrist('트윈 응답 대기');
     for(const slot of slots){
       const arm=armStatus.get(slot), current=arm && Date.now()-arm.time<1300;
       const row=document.getElementById('arm-status-'+slot);
@@ -112,7 +123,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   function changePlace(next, updateURL) {
     const changed = next !== mode;
     if (changed || !epoch) {
-      mode = next; ack.clear(); armStatus.clear(); histories.forEach(h=>h.clear());
+      mode = next; lastWristAck=0; showWrist('트윈 응답 대기'); ack.clear(); armStatus.clear(); histories.forEach(h=>h.clear());
       epoch = crypto.randomUUID();
       fusion?.close(); fusion = null;
       latest = empty(mode);

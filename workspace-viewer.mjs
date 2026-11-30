@@ -289,12 +289,12 @@ function tick() {
 
 async function loadScene(token) {
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=multiview2');
+    const {mountHuman} = await import('./workspace-human.mjs?v=wrist-source1');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
-      onPoseDrawn(readPose,auxTimes) {
+      onPoseDrawn(readPose,auxTimes,rightWrist) {
         const times = {...(frontTime ? {front:frontTime} : {}), ...auxTimes,...mappedTimes};
-        latencyChannel?.postMessage({epoch:sceneEpoch,times,drawn:Date.now(),pose:Date.now()<recordingUntil?readPose():undefined});
+        latencyChannel?.postMessage({epoch:sceneEpoch,times,rightWrist,drawn:Date.now(),pose:Date.now()<recordingUntil?readPose():undefined});
       },
       onStatus({state, message}) {
         if (token !== generation) return;

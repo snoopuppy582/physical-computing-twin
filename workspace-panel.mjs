@@ -1,7 +1,7 @@
 import {createWorkspaceAudio} from './workspace-audio.mjs';
 import {roomFromURL} from './cooler-core.mjs?v=desk-room';
 import {createWorkspaceSender} from './workspace-sync.mjs';
-import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=pose-overlay1';
+import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=wrist-source1';
 import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
 
 const $ = id => document.getElementById(id);
@@ -364,7 +364,7 @@ async function mountWorkspace() {
   const token = ++visionGeneration;
   const current = () => token === visionGeneration;
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=pose-overlay1');
+    const {mountVision} = await import('./workspace-vision.mjs?v=wrist-source1');
     if (!current()) return;
     visionDisposer = mountVision($('vision-panel'), {
       room,

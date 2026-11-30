@@ -7,7 +7,9 @@ export function mapPoints(joints = []) {
   const points = new Map();
   for (const p of joints) {
     if (p && jointIDs.includes(p.i) && p.views >= 2 && [p.x,p.y,p.z].every(Number.isFinite)) {
-      points.set(p.i,new Vector3(p.x,p.y,p.z));
+      const point=new Vector3(p.x,p.y,p.z);
+      if(p.i===16 && Array.isArray(p.sources))point.sources=p.sources;
+      points.set(p.i,point);
     }
   }
   return points;

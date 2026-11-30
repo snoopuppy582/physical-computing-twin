@@ -12,7 +12,7 @@ export function createFusionClient(onSnapshot) {
     fallingBack=true;
     worker?.terminate();
     worker=null;
-    const {createFusionRunner}=await import('./workspace-multiview.mjs');
+    const {createFusionRunner}=await import('./workspace-multiview.mjs?v=wrist-source1');
     if (closed) return;
     runner=createFusionRunner((s,generation)=>deliver(s,generation,'main'));
     runner.handle({op:'mode',mode,epoch});
@@ -20,7 +20,7 @@ export function createFusionClient(onSnapshot) {
     for (const [slot,{frame,timing}] of frames) runner.handle({op:'frame',slot,frame,timing,epoch});
   }
   try {
-    worker=new Worker(new URL('./workspace-multiview-worker.mjs',import.meta.url),{type:'module',name:'workspace-pose-fusion'});
+    worker=new Worker(new URL('./workspace-multiview-worker.mjs?v=wrist-source1',import.meta.url),{type:'module',name:'workspace-pose-fusion'});
     worker.onmessage=({data})=>deliver(data.snapshot,data.epoch,'worker');
     worker.onerror=error=>{error.preventDefault();fallback();};
   } catch { fallback(); }

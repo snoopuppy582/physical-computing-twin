@@ -157,6 +157,7 @@
           <div><dt>카메라 시각 동기화</dt><dd><span id="multiview-status">관측 대기</span></dd></div>
           <div><dt>집 스캔 기준</dt><dd><span id="map-tracking-status">관측 대기</span></dd></div>
         </dl>
+        <p><strong>3D 오른손목 입력</strong>　<output id="rendered-right-wrist">트윈 응답 대기</output></p>
         <table class="camera-arm-summary"><caption>카메라별 오른팔 인식</caption>
           <thead><tr><th>카메라</th><th>오른쪽 팔꿈치 ●</th><th>오른쪽 손목 ■</th></tr></thead><tbody><tr id="arm-status-front"><th>정면</th><td>대기</td><td>대기</td></tr><tr id="arm-status-oblique"><th>사선</th><td>대기</td><td>대기</td></tr><tr id="arm-status-side"><th>측면</th><td>대기</td><td>대기</td></tr></tbody></table>
         <details open><summary>카메라별 처리 지연</summary>
@@ -254,6 +255,6 @@
   </div>
   <main id="camera-helper-root" hidden></main>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-control-entry.mjs?v=pose-overlay1"></script>
+  <script type="module" src="workspace-control-entry.mjs?v=wrist-source1"></script>
 </body>
 </html>

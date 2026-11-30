@@ -3,10 +3,10 @@ import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from './vendor/three/addons/controls/OrbitControls.js';
 import { buildStudio } from './workspace-human-studio.mjs?v=5';
 import { createDeskDevice } from './workspace-desk-device.mjs';
-import { armDirections } from './workspace-arm-retarget.mjs?v=2';
+import { armDirections } from './workspace-arm-retarget.mjs?v=wrist-source1';
 import { createSkeletonView } from './workspace-skeleton.mjs';
 import { createMapOverlay } from './workspace-map-overlay.mjs';
-import {coherentPoints, mapPoints, mapDrivesBody} from './workspace-map-pose.mjs';
+import {coherentPoints, mapPoints, mapDrivesBody} from './workspace-map-pose.mjs?v=wrist-source1';
 
 const asset = new URL('./assets/human/human.glb', import.meta.url).href;
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -97,6 +97,7 @@ function buildRig(model) {
   let standing=false, lastLegs=null, lastSeen=-Infinity;
 
   const auxTimes={};
+  let rightWrist=null;
   function seatedPose(hand, frame, mapped, auxiliary=[]) {
     for(const key of Object.keys(auxTimes))delete auxTimes[key];
     function backup(indices) {
@@ -184,16 +185,22 @@ function buildRig(model) {
       const sign = side === 'Left' ? 1 : -1;
       const mousing = side.toLowerCase() === hand;
       const sideIndex = side === 'Left' ? 0 : 1;
-      let {upper, forearm, hand: palm} = armDirections(frame, sideIndex, ...armLengths[sideIndex], shoulderBreadth,mapped);
+      let {upper, forearm, hand: palm, wristInput, elbowEstimated} = armDirections(frame, sideIndex, ...armLengths[sideIndex], shoulderBreadth,mapped);
+      let wrist=wristInput ? {mode:wristInput,slots:wristInput==='map'?(mapped.get(15+sideIndex)?.sources ?? []):['front'],elbowEstimated} : null;
       const arm=[11+sideIndex,13+sideIndex,15+sideIndex];
       if(!arm.every(i=>mapped?.has(i)) && !arm.every(i=>frontPoint(i))){
         const complete=backup(arm);
         const alternate=complete || backup([arm[0],arm[2]]);
         if(alternate){
           const observed=armDirections(null,sideIndex,...armLengths[sideIndex],shoulderBreadth,alternate);
+          if(observed.forearm){
+            const source=auxiliary.find(item=>item.points===alternate);
+            wrist={mode:'aux',slots:[source.slot],elbowEstimated:observed.elbowEstimated};
+          }
           upper=observed.upper ?? upper; forearm=observed.forearm ?? forearm;
         }
       }
+      if(side==='Right')rightWrist=wrist;
       aim(bones[side+'Arm'], bones[side+'ForeArm'], upper || vec(sign*.13,-.92,mousing ? .20 : .36));
       aim(bones[side+'ForeArm'], bones[side+'Hand'], forearm || vec(sign*(mousing ? .15 : -.36),.12,.98));
       orientHand(bones, side, palm || forearm || vec(sign*(mousing ? -.02 : -.16),-.10,1));
@@ -206,7 +213,7 @@ function buildRig(model) {
       left:worldPosition(bones.LeftHand).y-worldPosition(bones.LeftArm).y,
       headHeight:head.y-hip.y, headForward:head.z-hip.z};
   }
-  return { auxTimes, joints, seatedPose, capture, readPose, get standing(){return standing;} };
+  return { get rightWrist(){return rightWrist;}, auxTimes, joints, seatedPose, capture, readPose, get standing(){return standing;} };
 }
 
 const viewOffsets = {
@@ -317,7 +324,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     }
     skeletonView?.update();
     renderer.render(scene,camera);
-    if (drawingPose) onPoseDrawn(rig.readPose,rig.auxTimes);
+    if (drawingPose) onPoseDrawn(rig.readPose,rig.auxTimes,rig.rightWrist);
     if (roomScan?.spark.activeSplats > 0 && container.dataset.roomState === 'rendering') roomState('ready');
   }
   function invalidate() {

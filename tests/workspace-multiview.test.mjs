@@ -147,3 +147,11 @@ test('invalid indices, low confidence, malformed map or nonfinite input cannot b
   assert.equal(r.coverage,1);
   assert.equal(r.joints.length,0);
 });
+
+test('right wrist carries only contributors to that joint',()=>{
+  const core=home();
+  put(core,'front',front,[saw(front,11)]);
+  put(core,'side',side,[saw(side,16)]);
+  put(core,'oblique',oblique,[saw(oblique,16)]);
+  assert.deepEqual(core.snapshot(now).joints.find(j=>j.i===16).sources.sort(),['oblique','side']);
+});

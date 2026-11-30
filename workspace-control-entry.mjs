@@ -2,7 +2,7 @@ import {roomFromURL} from './cooler-core.mjs';
 
 if (new URL(location.href).searchParams.get('view') !== 'camera') {
   document.getElementById('camera-helper-root').remove();
-  await Promise.all([import('./cooler-control.js?v=desk-control'), import('./workspace-panel.mjs?v=pose-overlay1')]);
+  await Promise.all([import('./cooler-control.js?v=desk-control'), import('./workspace-panel.mjs?v=wrist-source1')]);
   window.dispatchEvent(new Event('workspacecontrolready'));
 } else {
   document.getElementById('control-root').remove();
