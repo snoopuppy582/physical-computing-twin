@@ -2,6 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {cameraObservation, watchFrameTime} from '../workspace-observation.mjs';
 import {createCameraMap} from '../workspace-camera-map.mjs';
+import {sidePostureReading} from '../workspace-side-host.mjs';
+
+test('side readings carry their place and capture date, with independent neck and torso coverage', () => {
+  const now = 10200, place = {mode:'away',epoch:'away-2'};
+  const packet = {quality:'no-pose',posture:null,torsoQuality:'tracking',torsoPosture:'forward',
+    sceneEpoch:place.epoch,ageMs:80};
+  const timing = {captureAt:10040,uncertaintyMs:10};
+  assert.deepEqual(sidePostureReading(packet,place,timing,now), {
+    quality:'no-pose',posture:null,torsoQuality:'tracking',torsoPosture:'forward',
+    mode:'away',sceneEpoch:'away-2',at:10030
+  });
+  const hiddenTorso = {...packet,quality:'tracking',posture:'back',torsoPosture:'invalid',ageMs:640};
+  assert.deepEqual(sidePostureReading(hiddenTorso,place,timing,now), {
+    quality:'tracking',posture:'back',torsoQuality:'no-pose',torsoPosture:null,
+    mode:'away',sceneEpoch:'away-2',at:9560
+  });
+  // An old panel session can use the same place label as the current session.
+  assert.equal(sidePostureReading({...packet,sceneEpoch:'away-1'},place,timing,now),null);
+  assert.equal(sidePostureReading(packet,place,null,now),null);
+  assert.equal(sidePostureReading(packet,place,{captureAt:6700,uncertaintyMs:1},now),null);
+  assert.equal(sidePostureReading({...packet,ageMs:3500},place,timing,now),null);
+  const stopped = {...packet,quality:'off',torsoQuality:'off'};
+  assert.equal(sidePostureReading(stopped,place,null,now).torsoPosture,null);
+});
 
 test('camera packets contain sparse, confident raw pixels and the capture timestamp', () => {
   const pose = Array.from({length:33}, () => ({x:.25,y:.3333333,z:42,visibility:.9,presence:.8}));

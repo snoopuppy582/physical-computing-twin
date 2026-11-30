@@ -10,6 +10,33 @@ const qualityText = {
   off: '촬영 기기에서 카메라를 켜세요.'
 };
 const postureText = {baseline: '기준과 비슷', forward: '앞으로 이동', back: '뒤로 이동'};
+
+function region(quality, posture) {
+  if (typeof quality !== 'string' || !Object.hasOwn(qualityText, quality) ||
+      (quality === 'tracking' && (typeof posture !== 'string' || !Object.hasOwn(postureText, posture))))
+    return {quality:'no-pose', posture:null};
+  return {quality, posture:quality === 'tracking' ? posture : null};
+}
+
+// A profile can show a shoulder and hip even when the face is out of frame.
+// Validate each result on its own and date measured values to the camera frame.
+export function sidePostureReading(packet, place, timing, now) {
+  if (!place.epoch || packet.sceneEpoch !== place.epoch || !Number.isFinite(packet.ageMs) ||
+      packet.ageMs < 0 || packet.ageMs >= FRESH_MS) return null;
+  const neck = region(packet.quality, packet.posture);
+  const torso = region(packet.torsoQuality, packet.torsoPosture);
+  const measured = [neck,torso].some(({quality}) => quality === 'tracking' || quality === 'acquiring');
+  let at = now;
+  if (measured) {
+    if (!Number.isFinite(timing?.captureAt) || !Number.isFinite(timing.uncertaintyMs) || timing.uncertaintyMs < 0)
+      return null;
+    at = Math.min(now - packet.ageMs, timing.captureAt - timing.uncertaintyMs);
+    if (now - at >= FRESH_MS) return null;
+  }
+  return {...neck, torsoQuality:torso.quality, torsoPosture:torso.posture, at,
+    mode:place.mode, sceneEpoch:place.epoch};
+}
+
 const linkText = {
   connecting: '연결 준비 중', waiting: '촬영 기기 대기', connected: '측면 카메라 연결됨',
   disconnected: '촬영 기기 연결 끊김', error: '연결을 확인해 주세요.'
@@ -31,7 +58,7 @@ function drawQR(url) {
   });
 }
 
-export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onConnection}) {
+export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onConnection,onSidePosture}) {
   const el = id => document.getElementById(id);
   const field = name => el(slot + '-' + name);
   const state = field('state'), posture = field('posture-value'), help = field('help');
@@ -43,7 +70,11 @@ export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onCo
 
   function syncPlace() {
     const place = getWorkspacePlace();
-    if (requestedEpoch !== place.epoch) { requestedEpoch = place.epoch; lastObservation = -1; }
+    if (requestedEpoch !== place.epoch) {
+      requestedEpoch = place.epoch;
+      lastObservation = -1;
+      clearReading();
+    }
     if (connection === 'connected' && confirmedEpoch !== place.epoch)
       link?.send({type:'workspace-place', mode:place.mode, epoch:place.epoch});
     if (token && inviteLink.hasAttribute('href')) {
@@ -70,6 +101,7 @@ export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onCo
   function clearReading(note = '') {
     clearTimeout(timer);
     sender?.clear();
+    if (slot === 'side') onSidePosture?.(null);
     display('—', note);
   }
   function report(packet) {
@@ -91,21 +123,20 @@ export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onCo
       }
       return;
     }
-    if (slot !== 'side' || packet.type !== 'side-posture' ||
-        typeof packet.quality !== 'string' || !Object.hasOwn(qualityText, packet.quality) ||
+    if (slot !== 'side' || packet.type !== 'side-posture' || packet.sceneEpoch !== getWorkspacePlace().epoch ||
         !Number.isSafeInteger(packet.seq) || packet.seq < 0 || packet.seq <= lastSeq) return;
     lastSeq = packet.seq;
-    const {quality, ageMs} = packet;
-    const tracking = quality === 'tracking';
-    if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs >= FRESH_MS ||
-        (tracking && (typeof packet.posture !== 'string' || !Object.hasOwn(postureText, packet.posture)))) {
+    const now = Date.now();
+    const reading = sidePostureReading(packet, getWorkspacePlace(), clock.map(packet.capturedAt, now), now);
+    if (!reading) {
       clearReading('새 관측을 기다립니다.');
       return;
     }
-    const value = tracking ? packet.posture : null;
-    const ttlMs = FRESH_MS - ageMs;
-    sender?.publish({posture: value, quality, at: Date.now() - ageMs}, {ttlMs});
-    display(tracking ? postureText[value] : quality === 'acquiring' ? '기준 잡는 중' : '—', qualityText[quality]);
+    const ttlMs = FRESH_MS - (now - reading.at);
+    sender?.publish(reading, {ttlMs});
+    onSidePosture?.(reading);
+    display(reading.quality === 'tracking' ? postureText[reading.posture] :
+      reading.quality === 'acquiring' ? '기준 잡는 중' : '—', qualityText[reading.quality]);
     clearTimeout(timer);
     timer = setTimeout(() => clearReading('새 관측을 기다립니다.'), ttlMs);
   }

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="cooler.css?v=thermal1">
   <script>if (new URLSearchParams(location.search).get('view') === 'camera') document.documentElement.dataset.cameraHelper = 'true';</script>
   <link rel="stylesheet" href="workspace-panel.css?v=room-fusion">
+  <link rel="stylesheet" href="workspace-ergonomics.css?v=ergonomics1">
   <link rel="stylesheet" href="workspace-vision.css?v=room-fusion">
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
@@ -108,6 +109,41 @@
     </section>
     </div>
     <div id="workspace-panel" hidden>
+      <section class="ergonomics-control" aria-labelledby="ergonomics-title">
+        <h2 id="ergonomics-title">부위별 자세</h2>
+        <div id="control-ergonomics"></div>
+        <details id="ergonomics-guide">
+          <summary>자세를 맞추는 방법과 관측 기준</summary>
+          <p class="guidance-intro">등받이를 맞추고 편한 자세로 잠시 앉아 주세요. 측면 카메라가 처음 안정된 자세를 허리와 목의 비교 기준으로 잡습니다.</p>
+          <div class="guidance-grid">
+            <figure>
+              <img src="assets/ergonomics/osha-lumbar-spine-curve.jpg" width="105" height="175" loading="lazy" alt="옆에서 본 척추의 자연스러운 S자 곡선">
+              <figcaption><h3>허리 · 등받이 높이</h3>
+                <p>등받이의 볼록한 부분이 허리의 오목한 곳을 받쳐 주도록 높이를 맞추세요.</p>
+                <p class="guidance-measure">측면에서 어깨와 엉덩이를 잇는 몸통선의 앞뒤 기울기 변화를 봅니다. 허리뼈의 곡선이나 등받이 압력은 영상으로 확인할 수 없습니다.</p>
+                <a href="https://www.osha.gov/etools/computer-workstations/components/chairs" target="_blank" rel="noopener noreferrer">OSHA 의자 안내 · 그림 2 ↗</a>
+              </figcaption>
+            </figure>
+            <figure>
+              <img src="assets/ergonomics/osha-neck-upright-sitting.jpg" width="150" height="200" loading="lazy" alt="머리와 목을 몸통과 나란히 세워 화면을 보는 사람의 옆모습">
+              <figcaption><h3>목 · 머리 위치</h3>
+                <p>화면을 정면에 두고, 옆에서 보았을 때 귀가 어깨 위에 오도록 머리를 편안히 세우세요.</p>
+                <p class="guidance-measure">측면에서 귀가 어깨에 비해 앞으로 나오거나 뒤로 물러났는지 처음 자세와 비교합니다.</p>
+                <a href="https://www.osha.gov/etools/computer-workstations/positions" target="_blank" rel="noopener noreferrer">OSHA 작업 자세 · 그림 2 ↗</a>
+              </figcaption>
+            </figure>
+            <figure>
+              <img src="assets/ergonomics/osha-wrist-mouse-alignment.jpg" width="250" height="129" loading="lazy" alt="마우스를 잡은 손의 손등과 손목, 아래팔을 옆에서 본 모습">
+              <figcaption><h3>손목 · 마우스 위치</h3>
+                <p>마우스를 키보드 가까이 놓고 아래팔부터 손등까지 곧게 이어지도록 두세요.</p>
+                <p class="guidance-measure">정면에서 선택한 손의 팔꿈치–손목 선과 손목–검지·새끼손가락 중점 선을 비교합니다. 손등이 가려지거나 짧게 보이면 관측을 기다립니다. 표시값은 영상에 보이는 방향입니다.</p>
+                <a href="https://www.osha.gov/etools/computer-workstations/components/pointer-mouse" target="_blank" rel="noopener noreferrer">OSHA 마우스 안내 · 그림 6 ↗</a>
+              </figcaption>
+            </figure>
+          </div>
+          <p class="guidance-credit">그림 출처는 미국 산업안전보건청(OSHA)입니다. <a href="https://www.mayoclinic.org/healthy-lifestyle/adult-health/in-depth/office-ergonomics/art-20046169" target="_blank" rel="noopener noreferrer">Mayo Clinic 사무 공간 자세 안내 ↗</a></p>
+        </details>
+      </section>
       <section class="camera-layout-card" aria-labelledby="camera-layout-heading">
         <h2 id="camera-layout-heading">촬영 공간</h2>
         <fieldset class="place-options">
@@ -115,6 +151,7 @@
           <label><input type="radio" name="workspace-place" value="home" checked>내 집</label>
           <label><input type="radio" name="workspace-place" value="away">다른 장소</label>
         </fieldset>
+        <p class="camera-placement">MSI는 정면(0°), 갤럭시북은 사선(30°), 휴대폰은 측면(90°)에 고정합니다. 정면에는 마우스를 쓰는 손과 팔꿈치가, 측면에는 귀부터 엉덩이까지 보이게 해 주세요.</p>
         <dl class="capture-status">
           <div><dt>관측 중인 카메라</dt><dd><span id="multiview-inputs">0/3대 관측</span></dd></div>
           <div><dt>카메라 시각 동기화</dt><dd><span id="multiview-status">관측 대기</span></dd></div>
@@ -209,6 +246,6 @@
   </div>
   <main id="camera-helper-root" hidden></main>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-control-entry.mjs?v=room-fusion"></script>
+  <script type="module" src="workspace-control-entry.mjs?v=ergonomics1"></script>
 </body>
 </html>

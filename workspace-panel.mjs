@@ -1,7 +1,8 @@
 import {createWorkspaceAudio} from './workspace-audio.mjs';
 import {roomFromURL} from './cooler-core.mjs?v=desk-room';
 import {createWorkspaceSender} from './workspace-sync.mjs';
-import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=room-fusion';
+import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=ergonomics1';
+import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
 
 const $ = id => document.getElementById(id);
 const FRESH_MS = 6000;
@@ -28,6 +29,7 @@ let visionGeneration = 0;
 let frame = null;
 let frameAt = null;
 let metrics = null;
+let latestSide = null;
 let hand = 'right';
 let cameraActive = false;
 let manualChairTouched = false;
@@ -48,8 +50,17 @@ function release(group) {
   senders.delete(group);
 }
 
-const cameraInputs = mountCameraInputs(room, publish);
+const updateErgonomics = mountErgonomics($('control-ergonomics'));
+const cameraInputs = mountCameraInputs(room, publish, {onSidePosture(sample) {
+  latestSide = sample;
+  if (activeView === 'workspace') renderErgonomics();
+}});
 publish('panel', {open: true}, {ttlMs: 0});
+
+function renderErgonomics() {
+  const {mode, epoch} = cameraInputs.getWorkspacePlace();
+  updateErgonomics({side:latestSide, metrics:cameraActive ? metrics : null, hand, mode, sceneEpoch:epoch});
+}
 
 function write(id, value) {
   const el = $(id);
@@ -353,7 +364,7 @@ async function mountWorkspace() {
   const token = ++visionGeneration;
   const current = () => token === visionGeneration;
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=room-fusion');
+    const {mountVision} = await import('./workspace-vision.mjs?v=ergonomics1');
     if (!current()) return;
     visionDisposer = mountVision($('vision-panel'), {
       room,
@@ -366,6 +377,7 @@ async function mountWorkspace() {
       onMetrics(next) {
         if (!current()) return;
         metrics = next;
+        if (activeView === 'workspace') renderErgonomics();
         if (Number.isFinite(trackedChairZ)) moveChair();
       },
       onChairOffset(z) {
@@ -376,6 +388,7 @@ async function mountWorkspace() {
       onHandChange(side) {
         if (!current()) return;
         hand = side;
+        if (activeView === 'workspace') renderErgonomics();
         reflectPose();
       },
       onPose(next) {
@@ -395,6 +408,7 @@ async function mountWorkspace() {
           trackedChairZ = null;
           moveChair();
         }
+        if (activeView === 'workspace') renderErgonomics();
         showCameraStop();
       }
     });
@@ -441,7 +455,7 @@ function updateRoute() {
   for (const key of ['workspace', 'angle', 'cooling']) $(key + '-panel').hidden = next !== key;
   $('connection').hidden = next !== 'cooling';
   window.dispatchEvent(new Event('dashboardviewchange'));
-  if (next === 'workspace') mountWorkspace();
+  if (next === 'workspace') { renderErgonomics(); mountWorkspace(); }
   if (next === 'angle') { renderAngle(); mountAngle(); }
 }
 
@@ -490,5 +504,6 @@ setInterval(() => {
   }
   if (activeView === 'angle') renderAngle();
   else if (sound && sound.state.cue && audioMenu.open) renderAudioNotice(sound.state);
+  if (activeView === 'workspace') renderErgonomics();
 }, 500);
 updateRoute();

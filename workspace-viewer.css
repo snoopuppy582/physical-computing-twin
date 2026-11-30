@@ -16,7 +16,7 @@
 body { margin: 0; }
 a { color: inherit; text-decoration: none; }
 button { color: inherit; font: inherit; cursor: pointer; }
-a:focus-visible, button:focus-visible { outline: 3px solid #318c75; outline-offset: 3px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #318c75; outline-offset: 3px; }
 a, button { -webkit-tap-highlight-color: transparent; }
 h1, h2, p, dl, dd { margin: 0; }
 [hidden] { display: none !important; }
@@ -167,6 +167,9 @@ h2 { font-size: 16px; font-weight: 700; letter-spacing: -.04em; }
 .telemetry { display: grid; }
 .telemetry-block { min-width: 0; padding: 15px clamp(15px, 1.5vw, 25px); }
 .telemetry-block + .telemetry-block { border-top: 1px solid var(--line); }
+.posture-block { grid-column: 1 / -1; }
+.posture-block h2 { margin-bottom: 10px; }
+.tracking-details summary { cursor: pointer; font-size: 14px; font-weight: 650; }
 .angle-block { background: linear-gradient(125deg, #e8f0e7, #f5f8f2); }
 .angle-pair, .thermal-pair {
   display: grid;
@@ -236,8 +239,7 @@ h2 { font-size: 16px; font-weight: 700; letter-spacing: -.04em; }
   .scene-foot { padding-bottom: 10px; }
   .telemetry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .telemetry-block { padding: 14px; }
-  .telemetry-block:nth-child(2) { border-top: 0; }
-  .telemetry-block:nth-child(even) { border-left: 1px solid var(--line); }
+  .telemetry-block:nth-child(2n + 3) { border-left: 1px solid var(--line); }
   .sound-block { display: block; }
   #sound-status { display: block; text-align: left; margin-top: 11px; }
 }
@@ -247,8 +249,7 @@ h2 { font-size: 16px; font-weight: 700; letter-spacing: -.04em; }
   .camera-toolbar button { font-size: 11px; padding-inline: 6px; min-height: 36px; }
   .toolbar-label { font-size: 11px; margin-right: 4px; }
   .telemetry { grid-template-columns: 1fr; }
-  .telemetry-block:nth-child(2) { border-top: 1px solid var(--line); }
-  .telemetry-block:nth-child(even) { border-left: 0; }
+  .telemetry-block:nth-child(2n + 3) { border-left: 0; }
   .sound-block { display: flex; }
   #sound-status { text-align: right; margin-top: 0; }
 }

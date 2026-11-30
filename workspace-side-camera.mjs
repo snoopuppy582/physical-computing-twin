@@ -1,5 +1,5 @@
 import {openSideLink} from './workspace-side-link.mjs?v=multiview';
-import {createSidePostureTracker} from './workspace-side-math.mjs?v=side-posture';
+import {createSidePostureTracker, createTorsoPostureTracker} from './workspace-side-math.mjs?v=ergonomics1';
 import {openPoseEngine} from './workspace-inference.mjs';
 import {cameraObservation, watchFrameTime} from './workspace-observation.mjs';
 import {createCameraMap} from './workspace-camera-map.mjs';
@@ -20,17 +20,19 @@ const cameraErrors = {
 export function mountSideCamera(container, {token,role='side'}) {
   const oblique = role === 'oblique';
   const tracker = createSidePostureTracker();
+  const torsoTracker = createTorsoPostureTracker();
   const map = createCameraMap();
   container.innerHTML = `
     <main class="side-capture" aria-labelledby="side-title">
       <header class="side-heading"><h1 id="side-title">${oblique ? '사선 카메라' : '측면 카메라'}</h1><span id="side-link-state" role="status">제어판 연결 중</span></header>
-      <p class="side-intro">${oblique ? '다른 카메라에서 가려지는 팔과 책상이 함께 보이도록 기기를 사선에 고정하세요.' : '기기를 책상 옆에 고정하고 옆얼굴과 어깨가 함께 보이게 하세요.'}</p>
+      <p class="side-intro">${oblique ? '다른 카메라에서 가려지는 팔과 책상이 함께 보이도록 기기를 사선에 고정하세요.' : '기기를 책상 옆에 고정하세요. 귀·어깨·엉덩이가 보이게 편히 앉아 잠시 자세를 유지하면 기준이 잡힙니다.'}</p>
       <div class="side-controls">
         <label>카메라 <select id="side-source"><option value="environment">후면 우선</option><option value="user">전면 우선</option></select></label>
         <button id="side-start" type="button" aria-pressed="false">카메라 켜기</button>
       </div>
       <section class="side-measure" aria-label="자세 추적">
         <div class="side-reading"><div><span>${oblique ? '관절 인식' : '어깨 기준 머리 위치'}</span><strong><output id="side-value">—</output></strong></div><span id="side-quality" role="status">카메라 꺼짐</span></div>
+        ${oblique ? '' : '<div class="side-reading"><div><span>허리 · 몸통 기울기</span><strong><output id="side-torso">—</output></strong></div></div>'}
         <div class="side-video-box" hidden><video id="side-preview" aria-label="촬영 미리보기" muted playsinline></video></div>
         <p id="side-help" role="status" hidden></p>
       </section>
@@ -47,17 +49,22 @@ export function mountSideCamera(container, {token,role='side'}) {
   let place = {mode:'away',epoch:null}, observationSeq = 0, jointCount = 0;
   let hasConnected = false, disconnectTimer;
   let sample = {quality:'no-pose', posture:null}, frameAt = -Infinity;
+  let torsoSample = {quality:'no-pose', posture:null};
   let width = 0, height = 0, zoom, seq = 0;
   let note = '', lastVideoTime = -1;
 
   function clearTracking() {
-    tracker.reset();
+    tracker.reset(); torsoTracker.reset();
     frameAt = -Infinity;
     sample = {quality:'no-pose', posture:null}; jointCount = 0;
+    torsoSample = {quality:'no-pose', posture:null};
   }
   function update() {
     const age = performance.now() - frameAt;
     let {quality, posture} = sample;
+    const freshFrame = Boolean(stream && age >= 0 && age <= MAX_FRAME_AGE);
+    const torsoQuality = !stream ? 'off' : freshFrame ? torsoSample.quality : 'no-pose';
+    const torsoPosture = torsoQuality === 'tracking' ? torsoSample.posture : null;
     if (!stream) {quality='off'; posture=null;}
     else if (age > MAX_FRAME_AGE) {quality='no-pose'; posture=null;}
     const names = {baseline:'기준과 비슷', forward:'앞으로 이동', back:'뒤로 이동'};
@@ -71,8 +78,14 @@ export function mountSideCamera(container, {token,role='side'}) {
     const info = note || (stream && !detector ? '자세 인식 모델을 준비하고 있습니다.' : '');
     if (help.textContent !== info) help.textContent = info;
     help.hidden = !info;
-    if (!oblique) link?.send({type:'side-posture',quality,posture,seq:++seq,
-      ageMs:quality === 'tracking' ? Math.round(age) : 0});
+    if (!oblique) {
+      const torso = {baseline:'기준과 비슷',forward:'앞으로 기울어짐',back:'뒤로 기울어짐'};
+      const label = torso[torsoPosture] || (torsoQuality === 'acquiring' ? '기준 잡는 중' : '—');
+      if (el('torso').textContent !== label) el('torso').textContent = label;
+      link?.send({type:'side-posture',quality,posture,torsoQuality,torsoPosture,seq:++seq,
+        sceneEpoch:place.epoch,capturedAt:freshFrame ? Math.round(performance.timeOrigin + frameAt) : null,
+        ageMs:freshFrame ? Math.round(age) : 0});
+    }
   }
   function frameSize() {
     const w=video.videoWidth, h=video.videoHeight;
@@ -130,12 +143,16 @@ export function mountSideCamera(container, {token,role='side'}) {
         map.tick(video, capture.timestamp, scene);
         const result = await detector.detect(video,now);
         if (generation !== cameraRequest) return;
-        if (result && w === video.videoWidth && h === video.videoHeight &&
+        if (result && scene.epoch === place.epoch && scene.mode === place.mode &&
+            w === video.videoWidth && h === video.videoHeight &&
             performance.now() - capture.timestamp < MAX_FRAME_AGE) {
           const packet = cameraObservation(result,{seq:++observationSeq,...capture,width:w,height:h,
             epoch:scene.epoch,camera:map.current(capture.timestamp,place)});
           jointCount = packet.landmarks.length;
-          if (!oblique) sample=tracker.sample(result.landmarks,w,h,capture.timestamp);
+          if (!oblique) {
+            sample=tracker.sample(result.landmarks,w,h,capture.timestamp);
+            torsoSample=torsoTracker.sample(result.landmarks,w,h,capture.timestamp);
+          }
           frameAt=capture.timestamp;
           video.dataset.engine = result.engine;
           if (scene.epoch && scene.epoch === place.epoch) link?.send(packet);
@@ -188,7 +205,7 @@ export function mountSideCamera(container, {token,role='side'}) {
     if (state==='connected') {
       hasConnected=true; clearTimeout(disconnectTimer); disconnectTimer=undefined; update();
     } else if (hasConnected && disconnectTimer===undefined) {
-      place={mode:'away',epoch:null}; map.reset();
+      place={mode:'away',epoch:null}; map.reset(); clearTracking();
       disconnectTimer=setTimeout(()=>{
         disconnectTimer=undefined; hasConnected=false;
         if(active)stop('제어판과 연결이 끊겨 촬영을 멈췄습니다. 연결을 확인하고 다시 켜세요.');
@@ -203,7 +220,7 @@ export function mountSideCamera(container, {token,role='side'}) {
     }
     if (message?.type === 'workspace-place' && ['home','away'].includes(message.mode) &&
         typeof message.epoch === 'string' && message.epoch.length > 0 && message.epoch.length <= 100) {
-      if (place.epoch !== message.epoch || place.mode !== message.mode) map.reset();
+      if (place.epoch !== message.epoch || place.mode !== message.mode) { map.reset(); clearTracking(); }
       place = {mode:message.mode,epoch:message.epoch};
       return;
     }

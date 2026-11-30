@@ -1,0 +1,58 @@
+.ergonomic-readings { display: grid; gap: 0; margin: 0; }
+.ergonomic-readings > div {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 5px 12px; padding: 9px 0; border-bottom: 1px solid var(--line);
+}
+.ergonomic-readings > div:last-child { border-bottom: none; }
+.ergonomic-readings dt { font-weight: 700; font-size: 14px; color: var(--ink); }
+.ergonomic-readings small {
+  display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 450; line-height: 1.5;
+}
+.ergonomic-readings dd {
+  margin: 0; color: #52665d; font-size: 12px; font-weight: 600; line-height: 1.45;
+  text-align: right; word-break: keep-all; overflow-wrap: anywhere;
+}
+.ergonomic-readings :is([data-state=baseline], [data-state=aligned]) dd { color: #23624e; }
+.ergonomic-readings :is([data-state=forward], [data-state=back], [data-state=bent]) dd { color: #8c4c17; }
+.ergonomics-control {
+  margin: 0 0 12px; padding: 18px 22px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--paper); color: var(--ink);
+}
+.ergonomics-control h2 { margin: 0; font-size: 18px; }
+.ergonomics-control .ergonomic-readings {
+  grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0 20px; margin: 13px 0;
+}
+.ergonomics-control .ergonomic-readings > div {
+  align-items: start; flex-direction: column; gap: 6px; padding: 1px 12px 1px 0;
+  border: 0; border-right: 1px solid var(--line);
+}
+.ergonomics-control .ergonomic-readings > div:last-child { border: 0; }
+.ergonomics-control .ergonomic-readings dd { text-align: left; font-size: 15px; }
+#ergonomics-guide { padding-top: 10px; border-top: 1px solid var(--line); }
+#ergonomics-guide summary { width: fit-content; cursor: pointer; color: #205c4c; font-weight: 650; font-size: 14px; }
+#ergonomics-guide summary:focus-visible, #ergonomics-guide a:focus-visible { outline: 2px solid #26795d; outline-offset: 2px; }
+.guidance-intro, .guidance-credit, .camera-placement {
+  margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; word-break: keep-all;
+}
+.guidance-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin: 14px 0 8px; }
+.guidance-grid figure { margin: 0; }
+.guidance-grid img {
+  display: block; width: 100%; height: 110px; object-fit: contain; background: white;
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px;
+}
+.guidance-grid h3 { margin: 8px 0 3px; font-size: 15px; }
+.guidance-grid p, .guidance-grid a { margin: 4px 0; font-size: 13px; line-height: 1.6; word-break: keep-all; }
+#ergonomics-guide a { color: #205c4c; text-decoration: underline; text-underline-offset: 2px; }
+.guidance-measure { color: var(--muted); }
+.camera-placement { grid-column: 1/-1; margin: 0; }
+@media (max-width: 620px) {
+  .ergonomics-control { padding: 16px; }
+  .ergonomics-control .ergonomic-readings { grid-template-columns: 1fr; margin: 8px 0; }
+  .ergonomics-control .ergonomic-readings > div {
+    align-items: center; flex-direction: row; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line);
+  }
+  .ergonomics-control .ergonomic-readings dd { font-size: 13px; text-align: right; }
+  .guidance-grid { grid-template-columns: 1fr; gap: 14px; }
+  .guidance-grid figure { display: grid; grid-template-columns: minmax(70px,28%) 1fr; gap: 10px; align-items: start; }
+  .guidance-grid h3 { margin-top: 0; }
+}

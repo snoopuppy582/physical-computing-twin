@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSidePostureTracker} from '../workspace-side-math.mjs';
+import {createSidePostureTracker, createTorsoPostureTracker} from '../workspace-side-math.mjs';
 
 function profile({shift=0, mirror=false, zoom=1, pan=0}={}) {
   const landmarks=[];
@@ -72,4 +72,57 @@ test('a changing starting pose has to settle before supplying a baseline',()=>{
     assert.equal(tracker.sample([profile({shift:i%2 ? .05 : 0})],640,480,i*100).quality,'acquiring');
   }
   assert.equal(repeat(tracker,profile(),2000,10).quality,'tracking');
+});
+
+function seated(mirror = false) {
+  const lm = profile({mirror});
+  lm[23] = {...lm[11], y:.72};
+  lm[24] = {...lm[12], y:.72};
+  return lm;
+}
+
+for (const mirror of [false, true]) {
+  test('torso compares a matched shoulder–hip line independently of head movement, mirror='+mirror,()=>{
+    const lm = seated(mirror), tracker = createTorsoPostureTracker();
+    assert.equal(repeat(tracker,lm,0,10).posture,'baseline');
+    for (const index of [0,2,5,7,8]) lm[index].x += mirror ? -.04 : .04;
+    assert.equal(repeat(tracker,lm,1000,4).posture,'baseline');
+    // Move the hip back while keeping shoulders/head fixed.
+    for (const index of [23,24]) lm[index].x += mirror ? .06 : -.06;
+    assert.equal(repeat(tracker,lm,1400,4).posture,'forward');
+    for (const index of [23,24]) lm[index].x += mirror ? -.12 : .12;
+    assert.equal(repeat(tracker,lm,1800,4).posture,'back');
+  });
+}
+test('a single visible side reacquires its own reference; cross-body pairs supply no trunk reading',()=>{
+  const lm = seated(), tracker = createTorsoPostureTracker();
+  assert.equal(repeat(tracker,lm,0,10).quality,'tracking');
+  for (const i of [5,8,12,24]) lm[i].visibility=.12;
+  assert.equal(repeat(tracker,lm,1000,1).quality,'acquiring');
+  assert.equal(repeat(tracker,lm,1100,10).quality,'tracking');
+  lm[23].presence=.1; lm[24].visibility=.95;
+  assert.deepEqual(repeat(tracker,lm,2100,1),{quality:'no-pose',posture:null});
+  assert.equal(repeat(createSidePostureTracker(),lm,2100,10).quality,'tracking');
+});
+
+test('a turned head over frontal shoulders and frontal eyes over side-on shoulders cannot calibrate',()=>{
+  const frontBody = seated(), frontHead = seated();
+  frontBody[11] = {...frontBody[11],x:.635,z:-.01};
+  frontBody[12] = {...frontBody[12],x:.365,z:.01};
+  frontHead[2].x=.515; frontHead[5].x=.585; frontHead[0].x=.55;
+  frontHead[7].x=.484; frontHead[8].visibility=.1;
+  for (const lm of [frontBody,frontHead]) {
+    assert.equal(repeat(createSidePostureTracker(),lm,0,10).quality,'no-pose');
+    assert.equal(repeat(createTorsoPostureTracker(),lm,0,10).quality,'no-pose');
+  }
+});
+
+test('torso loses its baseline after long occlusion and on multiple people',()=>{
+  const lm=seated(), tracker=createTorsoPostureTracker();
+  assert.equal(repeat(tracker,lm,0,10).quality,'tracking');
+  assert.equal(tracker.sample([],640,480,2800).quality,'no-pose');
+  assert.equal(repeat(tracker,lm,2900,1).quality,'acquiring');
+  repeat(tracker,lm,3000,10);
+  assert.equal(tracker.sample([lm,lm],640,480,4100).quality,'no-pose');
+  assert.equal(repeat(tracker,lm,4200,1).quality,'acquiring');
 });

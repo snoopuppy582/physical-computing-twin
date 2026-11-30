@@ -1,5 +1,5 @@
 import {createFusionClient} from './workspace-multiview-client.mjs';
-import {mountAuxCamera} from './workspace-side-host.mjs?v=room-fusion';
+import {mountAuxCamera} from './workspace-side-host.mjs?v=ergonomics1';
 import {pageURL} from './cooler-core.mjs';
 
 const slots = ['front', 'side', 'oblique'];
@@ -7,7 +7,7 @@ const names = {front:'정면', side:'측면', oblique:'사선'};
 const validMode = value => value === 'home' || value === 'away';
 const empty = mode => ({mode, observed:0, slots:[], localized:0, coverage:0, paired:0, joints:[], updatedAt:null});
 
-export function mountCameraInputs(room, publish) {
+export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   const inputs = document.getElementById('multiview-inputs');
   const synchronized = document.getElementById('multiview-status');
   const spatial = document.getElementById('map-tracking-status');
@@ -79,7 +79,7 @@ export function mountCameraInputs(room, publish) {
       history.replaceState(history.state,'',url);
     }
     try { localStorage.setItem(storeKey,mode); } catch {}
-    if (!suspended) publish('location',{mode},{ttlMs:0});
+    if (!suspended) publish('location',{mode,sceneEpoch:epoch},{ttlMs:0});
     refreshLinks();
     helpers.forEach(input => input.syncPlace());
     render();
@@ -126,7 +126,7 @@ export function mountCameraInputs(room, publish) {
       {captureAt:timing.captureAt,uncertaintyMs:timing.uncertaintyMs+captureMargin,camera});
   }
   changePlace(readMode(),false);
-  helpers = ['side','oblique'].map(slot => mountAuxCamera(room,slot,{getWorkspacePlace,onObservation,onConnection}));
+  helpers = ['side','oblique'].map(slot => mountAuxCamera(room,slot,{getWorkspacePlace,onObservation,onConnection,onSidePosture}));
   for (const radio of placeRadios) radio.addEventListener('change', () => {if (radio.checked) changePlace(radio.value,true);});
   window.addEventListener('storage', event => {
     if (!suspended && event.key === storeKey && validMode(event.newValue) && event.newValue !== mode)

@@ -7,7 +7,8 @@
   <title>작업 공간 디지털 트윈 | 노트북 사용 환경 통합 관리 시스템</title>
   <meta name="description" content="카메라가 관측한 자세와 노트북 화면 경사, 온도를 작업 공간의 3D 장면에서 확인합니다.">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="workspace-viewer.css?v=2">
+  <link rel="stylesheet" href="workspace-viewer.css?v=3">
+  <link rel="stylesheet" href="workspace-ergonomics.css?v=ergonomics1">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
@@ -59,6 +60,10 @@
         </div>
       </section>
       <aside class="telemetry" aria-label="현재 작업 환경">
+        <section class="telemetry-block posture-block" aria-labelledby="posture-title">
+          <h2 id="posture-title">부위별 자세</h2>
+          <div id="viewer-ergonomics"></div>
+        </section>
         <section class="telemetry-block angle-block" aria-labelledby="angle-title">
           <div class="section-heading">
             <h2 id="angle-title">노트북 화면</h2>
@@ -70,16 +75,6 @@
           </div>
           <div class="telemetry-row"><span>보드 LED</span><strong id="angle-led">연결 대기</strong></div>
         </section>
-        <section class="telemetry-block" aria-labelledby="pose-heading">
-          <h2 id="pose-heading">사람과 의자</h2>
-          <dl class="values">
-            <div><dt>상체</dt><dd id="pose-status">카메라 대기</dd></div>
-            <div><dt>의자 위치</dt><dd id="chair-status">—</dd></div>
-            <div><dt>측면 머리 위치</dt><dd id="side-posture-status">—</dd></div>
-            <div><dt>정면 얼굴 크기</dt><dd id="distance-status">—</dd></div>
-            <div><dt>마우스 손</dt><dd id="hand-status">—</dd></div>
-          </dl>
-        </section>
         <section class="telemetry-block" aria-labelledby="thermal-title">
           <div class="section-heading"><h2 id="thermal-title">온도와 냉각</h2><span class="hardware-label">실제 팬 미연결</span></div>
           <div class="thermal-pair">
@@ -89,6 +84,16 @@
           <div class="telemetry-row"><span>가상 팬 <small id="fan-setting" hidden></small></span><strong><span id="fan-duty">—</span>%</strong></div>
           <p class="fan-signal" id="fan-status">제어판 입력 대기</p>
         </section>
+        <details class="telemetry-block tracking-details">
+          <summary>상체·의자 추적 상세</summary>
+          <dl class="values">
+            <div><dt>상체</dt><dd id="pose-status">카메라 대기</dd></div>
+            <div><dt>의자 위치</dt><dd id="chair-status">—</dd></div>
+            <div><dt>측면 머리 위치</dt><dd id="side-posture-status">—</dd></div>
+            <div><dt>정면 얼굴 크기</dt><dd id="distance-status">—</dd></div>
+            <div><dt>마우스 손 위치</dt><dd id="hand-status">—</dd></div>
+          </dl>
+        </details>
         <section class="telemetry-block sound-block" aria-labelledby="sound-heading">
           <h2 id="sound-heading">작업 소리</h2><span id="sound-status">—</span>
         </section>
@@ -101,6 +106,6 @@
     <a href="flight.html">비행기와 ESP32 실습 <span aria-hidden="true">↗</span></a>
   </footer>
   <noscript>디지털 트윈을 보려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-viewer.mjs?v=multiview2"></script>
+  <script type="module" src="workspace-viewer.mjs?v=ergonomics1"></script>
 </body>
 </html>

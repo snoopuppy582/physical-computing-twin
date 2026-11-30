@@ -2,9 +2,11 @@ import {pageURL, roomFromURL, workspaceURL, STALE_MS} from './cooler-core.mjs';
 import {connectCooler} from './cooler-mqtt.mjs';
 import {liveTemperatures, validThreshold} from './cooler-thermal.mjs';
 import {createWorkspaceReceiver} from './workspace-sync.mjs';
+import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
 
 const $ = id => document.getElementById(id);
 const stage = $('human-model');
+const updateErgonomics = mountErgonomics($('viewer-ergonomics'));
 const number = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:1});
 const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal', 'side-posture', 'location', 'multiview']);
 const slotNames = {front:'정면', side:'측면', oblique:'사선'};
@@ -19,7 +21,7 @@ let bodyMode = 'human', view = 'three-quarter';
 let signal, duty, ack, lastCommand, lastReport, broker;
 let sceneError, scanState, humanState, contextLost;
 let lastFrame, lastHand, lastZ, lastAngle, lastLid, lastDuty;
-let place, lastJoints, placeOpenedAt;
+let place, sceneEpoch, lastJoints, placeOpenedAt;
 const state = new Map();
 const linked = new Set();
 
@@ -46,6 +48,7 @@ function initialPlace() {
 function selectPlace(mode, updateURL) {
   if ((mode !== 'away' && mode !== 'home') || place === mode) return;
   place = mode;
+  sceneEpoch = null;
   stage.dataset.place = mode;
   const url = new URL(location.href);
   url.searchParams.set('place',mode);
@@ -66,6 +69,7 @@ function selectPlace(mode, updateURL) {
   model?.setPlace(mode);
   updateSceneStatus();
   renderMultiview(Date.now());
+  renderPosture(Date.now());
 }
 
 function renderMultiview(now) {
@@ -140,17 +144,11 @@ function renderPose(now) {
   write('hand-status', wrist);
 }
 
-function renderSidePosture(now) {
-  const sample = state.get('side-posture');
-  let label = '—';
-  if (fresh(sample?.at, now, 3500)) {
-    if (sample.quality === 'tracking') {
-      if (sample.posture === 'forward') label = '앞으로 이동';
-      else if (sample.posture === 'back') label = '뒤로 이동';
-      else if (sample.posture === 'baseline') label = '기준과 비슷';
-    } else if (sample.quality === 'acquiring') label = '기준 잡는 중';
-  }
-  write('side-posture-status', label);
+function renderPosture(now) {
+  const pose = state.get('pose');
+  const {neck} = updateErgonomics({side:state.get('side-posture'), metrics:pose?.active ? pose.metrics : null,
+    hand:pose?.hand, mode:place, sceneEpoch}, now);
+  write('side-posture-status', ['forward','back','baseline','acquiring'].includes(neck[0]) ? neck[1] : '—');
 }
 
 function renderChair(now) {
@@ -265,7 +263,7 @@ function tick() {
   const now = Date.now();
   renderPose(now);
   renderMultiview(now);
-  renderSidePosture(now);
+  renderPosture(now);
   renderChair(now);
   renderAngle(now);
   renderThermal(now);
@@ -346,10 +344,17 @@ function start() {
     if (meta.connected) linked.add(group); else linked.delete(group);
     updateLink();
     const now = Date.now();
-    if (group === 'location' && data && meta.updatedAt >= placeOpenedAt) selectPlace(data.mode,true);
+    if (group === 'location') {
+      if (!data) sceneEpoch = null;
+      else if (data.mode === place || meta.updatedAt >= placeOpenedAt) {
+        selectPlace(data.mode,true);
+        sceneEpoch = data.mode === place && typeof data.sceneEpoch === 'string' ? data.sceneEpoch : null;
+      }
+      renderPosture(now);
+    }
     else if (group === 'multiview') renderMultiview(now);
-    else if (group === 'pose') renderPose(now);
-    else if (group === 'side-posture') renderSidePosture(now);
+    else if (group === 'pose') { renderPose(now); renderPosture(now); }
+    else if (group === 'side-posture') renderPosture(now);
     else if (group === 'chair') renderChair(now);
     else if (group === 'angle' || group === 'lid') renderAngle(now);
     else if (group === 'thermal') renderThermal(now);
