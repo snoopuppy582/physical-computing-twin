@@ -1,7 +1,8 @@
 Desk scan: captured and provided by the project author.
 Public derivative: cropped, screen-region Gaussians removed, SPZ v3 compressed.
-Chair asset (chair.spz): the office chair in front of the author's laptop, isolated from the same screen-redacted desk capture. It contains 31,545 source Gaussians with their original measured colors and positions relative to the chair base. Unseen surfaces are not reconstructed.
-Desk area (room-no-chair.spz): 183,210 Gaussians within 1.60 metres of the chair, from the same screen-redacted capture. The chair and its surrounding fragments were removed from the background so it can move independently.
+Chair asset (chair.spz): 31,542 Gaussians from the scanned office chair, placed relative to its base. Unseen surfaces are not reconstructed.
+Desk area (room-no-chair.spz): 181,995 Gaussians within 1.60 metres of the chair, from the same screen-redacted capture. The chair and its surrounding fragments were removed from the background so it can move independently.
+Cleanup of these two assets: removed 1,187 isolated blob-like splats and combined 31 pairs with closely matching ellipsoid geometry and color. Reproduction script: desktop/scan/clean_desk.py.
 Laptop registration: the animated lid replaces the blank middle screen at the white laptop. The public scan contains no splats in the original display exclusion; the hinge is aligned to the captured keyboard surface. The neighboring display remains redacted.
 Conversion: @adobe/spz 0.2.3, https://www.npmjs.com/package/@adobe/spz
 Source: https://github.com/nianticlabs/spz

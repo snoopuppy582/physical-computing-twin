@@ -173,17 +173,19 @@ export function buildStudio(THREE, scene, device) {
   // In the fallback room the keyboard meets the same measured hinge used by
   // the scan. The lid and fan are shared between both representations.
   const stand = material(0x758d83,.42,.4);
+  const deviceBase = new THREE.Group();
+  room.add(deviceBase);
   const laptop = new THREE.Group();
-  desk.add(laptop);
+  deviceBase.add(laptop);
   laptop.rotation.set(THREE.MathUtils.degToRad(device.closedAngleDeg + 90),
     device.hinge.rotation.y - Math.PI, 0, 'YXZ');
   laptop.position.copy(device.hinge.position).sub(vec([0,.008,.103]).applyQuaternion(laptop.quaternion));
   for (const s of [-1, 1]) {
     const nose = laptop.localToWorld(vec([s*.12, -.009, -.094]));
     const heel = laptop.localToWorld(vec([s*.12, -.009, .095]));
-    strut(desk, [nose.x,.71,nose.z], [heel.x,.71,heel.z], .006,.006,stand);
-    strut(desk, [nose.x,.71,nose.z], heel.toArray(), .006,.006,stand);
-    strut(desk, nose.toArray(), heel.toArray(), .006,.006,stand);
+    strut(deviceBase, [nose.x,.71,nose.z], [heel.x,.71,heel.z], .006,.006,stand);
+    strut(deviceBase, [nose.x,.71,nose.z], heel.toArray(), .006,.006,stand);
+    strut(deviceBase, nose.toArray(), heel.toArray(), .006,.006,stand);
   }
   roundedBlock(laptop,.329,.214,.012,.011,.002,laptopBody,0,0,0);
   roundedBlock(laptop,.301,.100,.001,.004,0,keys,0,.0064,.017);
@@ -227,10 +229,30 @@ export function buildStudio(THREE, scene, device) {
   patch(chair,0,0,1.22,.92);
   patch(desk,0,.63,1.65,1.05);
 
+  const neutral = new THREE.Group();
+  neutral.name = 'Unmapped workspace reference';
+  const grid = new THREE.GridHelper(5,20,0x899e97,0xaebfb6);
+  grid.position.y = .003;
+  neutral.add(grid);
+  const placeholder = material(0xa9bcb4,.83);
+  const supports = material(0x80968d,.8);
+  roundedBlock(neutral,.88,.52,.019,.019,.001,placeholder,0,.698,.57);
+  for (const x of [-.36,.36]) for (const z of [.38,.76]) {
+    mesh(neutral,new THREE.BoxGeometry(.021,.69,.021),supports,x,.346,z);
+  }
+  const seat = roundedBlock(neutral,.44,.44,.035,.045,.004,placeholder,0,.44,0);
+  mesh(seat,new THREE.CylinderGeometry(.024,.03,.413,12),supports,0,-.222,0);
+  mesh(seat,new THREE.CylinderGeometry(.16,.165,.015,24),supports,0,-.431,0);
+  room.add(neutral);
+  neutral.visible = false;
+
   function setHand(side) {
     mouseGroup.position.x=side==='left' ? .258 : -.258;
   }
-  function setChairOffset(x,z) { chair.position.set(x,0,z); }
+  function setChairOffset(x,z) {
+    chair.position.set(x,0,z);
+    seat.position.set(x,.44,z);
+  }
   setHand('right');
   function dispose() {
     const geometries=new Set(), materials=new Set(), textures=new Set();
@@ -244,9 +266,10 @@ export function buildStudio(THREE, scene, device) {
     geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
     scene.remove(room);
   }
-  function setRoomVisible(visible) {
-    desk.visible = visible;
-    floor.visible = visible;
+  function setRoomVisible(visible, away = false) {
+    desk.visible = visible && !away;
+    deviceBase.visible = floor.visible = visible;
+    neutral.visible = away;
   }
   function setFanCutaway(enabled) {
     laptop.visible = !enabled;

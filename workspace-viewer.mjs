@@ -6,7 +6,8 @@ import {createWorkspaceReceiver} from './workspace-sync.mjs';
 const $ = id => document.getElementById(id);
 const stage = $('human-model');
 const number = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:1});
-const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal', 'side-posture']);
+const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal', 'side-posture', 'location', 'multiview']);
+const slotNames = {front:'정면', side:'측면', oblique:'사선'};
 const chairLabels = {
   nearer:'앞으로', farther:'뒤로', stationary:'제자리', 'body-only':'상체만 접근',
   acquiring:'기준 확인 중', lost:'추적 끊김 · 위치 유지', 'camera-moved':'화면 이동 · 위치 유지'
@@ -18,6 +19,7 @@ let bodyMode = 'human', view = 'three-quarter';
 let signal, duty, ack, lastCommand, lastReport, broker;
 let sceneError, scanState, humanState, contextLost;
 let lastFrame, lastHand, lastZ, lastAngle, lastLid, lastDuty;
+let place, lastJoints;
 const state = new Map();
 const linked = new Set();
 
@@ -31,6 +33,68 @@ function fresh(at, now, maxAge) {
 }
 
 function value(n) { return Number.isFinite(n) ? number.format(n) : '—'; }
+
+function initialPlace() {
+  const explicit = new URL(location.href).searchParams.get('place');
+  if (explicit === 'away' || explicit === 'home') return explicit;
+  try { return localStorage.getItem('desk-twin.place.v1.' + room) === 'away' ? 'away' : 'home'; }
+  catch { return 'home'; }
+}
+
+function selectPlace(mode, updateURL) {
+  if ((mode !== 'away' && mode !== 'home') || place === mode) return;
+  place = mode;
+  stage.dataset.place = mode;
+  const url = new URL(location.href);
+  url.searchParams.set('place',mode);
+  if (updateURL) history.replaceState(history.state,'',url);
+  const control = workspaceURL(url,room);
+  $('control-link').href = control;
+  for (const link of document.querySelectorAll('[data-control-link]')) link.href = control;
+  $('viewer-home').href = pageURL(url, 'cooler.html', room);
+  const home = mode === 'home';
+  const title = home ? '내 방 디지털 트윈' : '외부 작업 공간';
+  write('twin-title',title);
+  document.title = title + ' | 노트북 사용 환경 통합 관리 시스템';
+  write('scene-heading',home ? '내 책상' : '기준 모형');
+  stage.setAttribute('aria-label',home ? '스캔한 내 책상과 의자, 사람과 노트북의 3D 장면' : '외부에서 관측한 자세와 노트북 경사를 표시하는 기준 모형');
+  scanState = home ? 'loading' : 'away';
+  if (state.get('multiview')?.mode !== mode) state.delete('multiview');
+  lastJoints = undefined;
+  model?.setPlace(mode);
+  updateSceneStatus();
+  renderMultiview(Date.now());
+}
+
+function renderMultiview(now) {
+  const latest = state.get('multiview');
+  const sample = latest?.mode === place && fresh(latest.updatedAt,now,1800) ? latest : null;
+  const slots = Array.isArray(sample?.slots) ? Object.keys(slotNames).filter(slot => sample.slots.includes(slot)) : [];
+  const observed = slots.length;
+  const located = Math.max(0,Math.min(observed,Number(sample?.localized) || 0));
+  const joints = place === 'home' && scanState === 'ready' && located >= 2 && Array.isArray(sample.joints) && sample.joints.length
+    ? sample.joints : null;
+  if (joints !== lastJoints) {
+    const count = model?.setMapJoints(joints || []) || 0;
+    stage.dataset.mapJoints = String(count);
+    lastJoints = joints;
+  }
+  const drawn = Number(stage.dataset.mapJoints) || 0;
+  if (stage.dataset.cameraCount !== String(observed)) stage.dataset.cameraCount = String(observed);
+  write('viewer-camera-count',observed + '/3');
+  write('viewer-camera-slots',observed ? slots.map(slot => slotNames[slot]).join(' · ') : '연결 대기');
+  let status = '방 스캔과 카메라 위치 일치 대기';
+  if (place === 'away') status = '외부 · 카메라 관측';
+  else if (drawn) status = '위치 일치 ' + located + '대 · 공간 관절 ' + drawn + '개';
+  else if (located) status = '위치 일치 ' + located + '대 · 관절 교차 대기';
+  write('viewer-map-status',status);
+  const coverage = Number(sample?.coverage) || 0;
+  const recovered = Number(sample?.complementary) || 0;
+  const coverageLabel = recovered ? '다른 시점이 보완한 관절 ' + recovered + '개' : '보이는 관절 ' + coverage + '개';
+  write('viewer-coverage',coverage ? coverageLabel : '');
+  $('viewer-coverage').hidden = !coverage;
+  $('map-legend').hidden = !drawn;
+}
 
 function updateLink() {
   const connected = linked.size > 0;
@@ -57,9 +121,10 @@ function renderPose(now) {
   if (frame !== lastFrame) model?.setFrame(frame);
   lastFrame = frame;
   lastHand = hand;
-  const tracking = frame ? 'live' : pose?.active ? 'waiting' : 'off';
+  const fromMap = stage.dataset.mapPose === 'true';
+  const tracking = frame || fromMap ? 'live' : pose?.active ? 'waiting' : 'off';
   if (stage.dataset.tracking !== tracking) stage.dataset.tracking = tracking;
-  write('pose-status', frame ? '상체 추적 중' : pose?.active ? '사람 인식 대기' : '기본 착석 자세');
+  write('pose-status', fromMap ? '공간 관절 반영' : frame ? '상체 추적 중' : pose?.active ? '사람 인식 대기' : '기본 착석 자세');
   const metrics = frame ? pose.metrics : null;
   write('distance-status', Number.isFinite(metrics?.distanceRatio)
     ? (metrics.near ? '가까움 · ' : '') + '얼굴 크기 ' + Math.round(metrics.distanceRatio * 100) + '%' : '—');
@@ -197,6 +262,7 @@ stage.addEventListener('webglcontextrestored', () => {
 function tick() {
   const now = Date.now();
   renderPose(now);
+  renderMultiview(now);
   renderSidePosture(now);
   renderChair(now);
   renderAngle(now);
@@ -215,9 +281,9 @@ function tick() {
 
 async function loadScene(token) {
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=desk-twin');
+    const {mountHuman} = await import('./workspace-human.mjs?v=multiview1');
     if (token !== generation) return;
-    model = mountHuman(stage, {
+    model = mountHuman(stage, {place,
       onStatus({state, message}) {
         if (token !== generation) return;
         humanState = state;
@@ -227,13 +293,15 @@ async function loadScene(token) {
       onRoomState(state) {
         if (token !== generation) return;
         scanState = state;
+        lastJoints = undefined;
         updateSceneStatus();
+        renderMultiview(Date.now());
       }
     });
     model.setBodyMode(bodyMode);
     model.setView(view);
     // Sources may arrive while loading the renderer. Apply the latest snapshot.
-    lastLid = lastAngle = lastFrame = lastZ = lastDuty = lastHand = undefined;
+    lastLid = lastAngle = lastFrame = lastZ = lastDuty = lastHand = lastJoints = undefined;
     tick();
     renderFan();
     report();
@@ -247,10 +315,6 @@ async function loadScene(token) {
 function start() {
   room = roomFromURL(location.href);
   const token = ++generation;
-  const control = workspaceURL(location.href, room);
-  $('control-link').href = control;
-  for (const link of document.querySelectorAll('[data-control-link]')) link.href = control;
-  $('viewer-home').href = pageURL(location.href, 'cooler.html', room);
   write('room-label', room);
   state.clear();
   linked.clear();
@@ -261,6 +325,8 @@ function start() {
   humanState = scanState = 'loading';
   sceneError = '';
   contextLost = false;
+  place = undefined;
+  selectPlace(initialPlace(),false);
   lastLid = lastAngle = lastFrame = lastZ = lastDuty = lastHand = undefined;
   selectControls();
   updateLink();
@@ -274,7 +340,9 @@ function start() {
     if (meta.connected) linked.add(group); else linked.delete(group);
     updateLink();
     const now = Date.now();
-    if (group === 'pose') renderPose(now);
+    if (group === 'location' && data) selectPlace(data.mode,true);
+    else if (group === 'multiview') renderMultiview(now);
+    else if (group === 'pose') renderPose(now);
     else if (group === 'side-posture') renderSidePosture(now);
     else if (group === 'chair') renderChair(now);
     else if (group === 'angle' || group === 'lid') renderAngle(now);
@@ -327,5 +395,8 @@ window.addEventListener('pagehide', stop);
 window.addEventListener('pageshow', event => { if (event.persisted) start(); });
 window.addEventListener('hashchange', () => {
   if (roomFromURL(location.href) !== room) { stop(); start(); }
+});
+window.addEventListener('storage', event => {
+  if (receiver && event.key === 'desk-twin.place.v1.' + room) selectPlace(event.newValue,true);
 });
 start();

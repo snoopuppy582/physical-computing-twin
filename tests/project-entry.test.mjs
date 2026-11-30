@@ -23,6 +23,16 @@ test('old root revisions reopen the original assignment', () => {
   assert.equal(route('?v=1db9b8a'), 'flight.html?v=1db9b8a');
 });
 
+test('only the desk and its controls receive the selected capture location', () => {
+  assert.equal(route('?place=away#room=study-room'), 'cooler.html?place=away#room=study-room');
+  const control = new URL(route('?view=workspace&place=away#room=study-room'), 'https://desk.test/');
+  assert.equal(control.pathname, '/twin-control.html');
+  assert.equal(control.searchParams.get('place'), 'away');
+  assert.equal(control.searchParams.get('view'), 'workspace');
+  assert.equal(route('?place=elsewhere#room=study-room'), 'cooler.html#room=study-room');
+  assert.equal(route('?v=fbb1317&place=away'), 'week03.html');
+});
+
 test('flight sessions keep their MQTT modes and validated broker host', () => {
   assert.equal(route('?v=1011-q2#room=7d26f06316fb&broker=emqx'), 'flight.html?v=1011-q2#room=7d26f06316fb&broker=emqx');
   assert.equal(route('?v=9cfb0d1#room=7d26f06316fb'), 'flight.html?v=9cfb0d1#room=7d26f06316fb&broker=emqx');

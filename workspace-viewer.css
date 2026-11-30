@@ -131,6 +131,19 @@ h2 { font-size: 16px; font-weight: 700; letter-spacing: -.04em; }
   pointer-events: none;
 }
 .scene-message:empty, .scene-model[data-room-state="ready"] + .scene-message { display: none; }
+.map-legend {
+  position:absolute; bottom:12px; left:12px; display:flex; align-items:center; gap:7px;
+  padding:5px 9px; border-radius:5px; background:#21342fdf; color:white; font-size:11px;
+  pointer-events:none;
+}
+.map-legend::before { content:""; width:8px; height:8px; border-radius:50%; background:#ffc468; }
+.camera-summary {
+  display:flex; align-items:center; justify-content:space-between; gap:7px 16px; flex-wrap:wrap;
+  border-top:1px solid var(--line); background:#f2f6f1;
+  padding:10px clamp(13px, 1.3vw, 22px); color:var(--muted); font-size:12px;
+}
+.camera-summary > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 10px; }
+.camera-summary strong { color:var(--teal); font-variant-numeric:tabular-nums; white-space:nowrap; }
 .camera-toolbar {
   padding: 10px clamp(13px, 1.3vw, 22px) 6px;
   display: flex;

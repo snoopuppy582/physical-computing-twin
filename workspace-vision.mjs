@@ -1,8 +1,11 @@
 import {armJoints, isArmPointDetected, isArmPointVisible} from './workspace-arm-landmarks.mjs';
 import {mountChairCamera} from './workspace-chair-camera.mjs?v=desk-control';
 import {seatedLeanCue} from './workspace-seated-lean.mjs';
+import {openPoseEngine} from './workspace-inference.mjs';
+import {cameraObservation, watchFrameTime} from './workspace-observation.mjs';
+import {createCameraMap} from './workspace-camera-map.mjs';
+export {createDetector} from './workspace-inference.mjs';
 
-const MODEL_DIR = new URL('./vendor/pose/', import.meta.url);
 const REFERENCE_KEY = 'workstation.camera.reference.v1';
 const FRAME_INTERVAL_MS = 1000 / 15;
 const NEAR_RATIO = 1.2;
@@ -11,24 +14,6 @@ const HOLD_MS = 2500;
 const MAX_SAMPLE_GAP_MS = 2500;
 const MIN_STABLE_MS = 850;
 const FRESH_FRAME_MS = 1500;
-let modelLoading = Promise.resolve();
-
-// The classic WASM loader uses a shared global while it boots. A quick stop /
-// restart or tab switch must finish that boot before creating the next task.
-export function createDetector(isCurrent) {
-  const loading = modelLoading.then(async () => {
-    if (!isCurrent()) return null;
-    const {FilesetResolver,PoseLandmarker} = await import('./vendor/pose/vision_bundle.mjs');
-    const files = await FilesetResolver.forVisionTasks(new URL('wasm',MODEL_DIR).href);
-    if (!isCurrent()) return null;
-    return PoseLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:new URL('pose_landmarker_lite.task',MODEL_DIR).href},
-      runningMode:'VIDEO', numPoses:2, minPoseDetectionConfidence:0.5, minPosePresenceConfidence:0.55
-    });
-  });
-  modelLoading = loading.then(() => {}, () => {});
-  return loading;
-}
 
 async function cameraSignature(deviceId) {
   if (!deviceId) return '';
@@ -177,6 +162,7 @@ function sameSetup(ref, gate, aspect, cameraId) {
 
 export function mountVision(container, {
   getAngleState = () => null, onPose = () => {}, onMetrics = () => {}, onHandChange = () => {},
+  getWorkspacePlace = () => ({mode:'away',epoch:null}), onObservation = () => {},
   onCameraChange = () => {}, onChairOffset = () => {}, initialHand = 'right', room = 'moon-2026-proposal'
 } = {}) {
   container.innerHTML = `
@@ -238,7 +224,9 @@ export function mountVision(container, {
   const video = ui.video;
   const events = new AbortController();
   const chair = mountChairCamera(container, video, ui.preview, events, onChairOffset);
+  const roomMap = createCameraMap();
   let generation = 0, active = false, loaded = false, stream, detector, timer, reference = null;
+  let clock = null, observationSeq = 0;
   let aspect = 4/3, points = null, samples = [], near = {}, sampleTime = null, setupKey = '', cameraId = '';
   let lastFrame = null, frameAt = null, observedAt = null;
   let distanceRatio = null, arm = {}, chairAt = null;
@@ -305,7 +293,10 @@ export function mountVision(container, {
     clearTimeout(timer);
     stream?.getTracks().forEach(t => t.stop()); stream = null;
     video.pause(); video.srcObject = null;
+    delete video.dataset.engine;
     detector?.close(); detector = null;
+    clock?.close(); clock = null; roomMap.reset();
+    onObservation(null);
     points=null; setupKey = ''; cameraId = '';
     frameAt=null; chair.reset(); clearMotion(); draw(); onCameraChange(false);
     ui.preview.hidden = ui.tracking.hidden = true;
@@ -319,7 +310,7 @@ export function mountVision(container, {
     const chairReading = chair.sample(result.landmarks, measured.span, getAngleState(), now);
     if (Number.isFinite(chairReading?.observedAt)) chairAt = chairReading.observedAt;
     frameAt = now;
-    observedAt = Date.now();
+    observedAt = Math.round(performance.timeOrigin + now);
     const landmarks = result.landmarks?.length === 1 ? result.landmarks[0] : null;
     const hasAnchor = landmarks && (isArmPointVisible(landmarks[11]) || isArmPointVisible(landmarks[12]) ||
       (visible(landmarks[0]) && visible(landmarks[2]) && visible(landmarks[5])));
@@ -358,24 +349,48 @@ export function mountVision(container, {
   }
   function loop(token) {
     if (token !== generation || !loaded) return;
-    let previousTime = -1;
-    const run = () => {
+    let previousTime = -1, previousWidth = 0, previousHeight = 0, previousZoom;
+    const run = async () => {
       if (token !== generation || !loaded) return;
       const started = performance.now();
-      if (video.readyState >= 2 && video.currentTime !== previousTime) {
+      const place = getWorkspacePlace();
+      roomMap.setPlace(place);
+      const track = stream?.getVideoTracks()[0];
+      if (track?.readyState === 'live' && !track.muted && video.readyState >= 2 && video.currentTime !== previousTime) {
         previousTime=video.currentTime;
-        const nextAspect = video.videoWidth / video.videoHeight;
+        const w = video.videoWidth, h = video.videoHeight, zoom = track.getSettings().zoom;
+        const nextAspect = w / h;
+        if (w !== previousWidth || h !== previousHeight || zoom !== previousZoom) {
+          roomMap.reset();
+          previousWidth = w; previousHeight = h; previousZoom = zoom;
+        }
         if (Number.isFinite(nextAspect) && nextAspect > 0 && aspect !== nextAspect) {
           aspect = nextAspect;
           ui.canvas.height = Math.round(ui.canvas.width / aspect);
           resetWindow();
         }
         try {
-          const result=detector.detectForVideo(video,started);
-          sample(result,performance.now());
+          const capture = clock.read(started);
+          roomMap.tick(video,capture.timestamp,place);
+          const result = await detector.detect(video,started);
+          if (token !== generation) return;
+          if (result && w === video.videoWidth && h === video.videoHeight &&
+              performance.now()-capture.timestamp < FRESH_FRAME_MS) {
+            video.dataset.engine = result.engine;
+            const current = getWorkspacePlace();
+            if (place?.epoch && place.epoch === current?.epoch) {
+              onObservation(cameraObservation(result,{seq:++observationSeq,...capture,width:w,height:h,
+                epoch:place.epoch,camera:roomMap.current(capture.timestamp,current)}));
+            }
+            sample(result,capture.timestamp);
+          } else {
+            onObservation(null);
+            frameAt=null; chair.unavailable(); clearMotion(); showTracking(0); points=null; draw();
+          }
         }
-        catch { stop('윤곽을 읽지 못했습니다. 카메라를 다시 켜 주세요.'); return; }
+        catch { if (token === generation) stop('윤곽을 읽지 못했습니다. 카메라를 다시 켜 주세요.'); return; }
       } else if (frameAt !== null && performance.now()-frameAt > FRESH_FRAME_MS) {
+        roomMap.reset(); onObservation(null);
         frameAt=null; chair.unavailable(); clearMotion(); showTracking(0); points=null; draw(); status('비교 대기','새 카메라 프레임을 기다립니다.');
       }
       // Include inference time in the target period and leave slow devices time to render.
@@ -404,7 +419,8 @@ export function mountVision(container, {
       ui.canvas.height=Math.round(ui.canvas.width/aspect);
       ui.preview.hidden = false; ui.standby.hidden = true; onCameraChange(true);
       status('윤곽 모델 준비 중','처음 사용할 때 자세 모델을 불러옵니다.');
-      const local=await createDetector(()=>token===generation);
+      clock = watchFrameTime(video);
+      const local=await openPoseEngine({isCurrent:()=>token===generation});
       if (token!==generation) { local?.close(); return; }
       detector=local; loaded=true;
       showTracking(0); ui.tracking.hidden=false;
@@ -434,6 +450,7 @@ export function mountVision(container, {
     sendMetrics(); draw(); status(active ? '기준 설정' : '카메라 꺼짐','저장한 기준을 지웠습니다.');
   },{signal:events.signal});
   window.addEventListener('pagehide',()=>stop(),{signal:events.signal});
+  globalThis.screen?.orientation?.addEventListener('change',()=>roomMap.reset(),{signal:events.signal});
   draw();
   const dispose = () => { events.abort(); stop(); container.replaceChildren(); };
   return Object.assign(dispose,{setHand,toggleCamera:start,isActive:()=>active});

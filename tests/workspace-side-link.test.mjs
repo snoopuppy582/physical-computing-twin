@@ -51,9 +51,10 @@ class BrowserEvents extends EventTarget {
 }
 
 class DataChannel extends BrowserEvents {
-  constructor(label) {
+  constructor(label, options = {}) {
     super();
     this.label = label;
+    this.options = options;
     this.readyState = 'connecting';
     this.bufferedAmount = 0;
   }
@@ -76,39 +77,51 @@ class DataChannel extends BrowserEvents {
 function makePeers() {
   const registry = new Map();
   return class Peer extends BrowserEvents {
+    static createdChannels = [];
     constructor() {
       super();
       this.sdp = 'v=0\r\na=fixture-sdp:' + crypto.randomUUID();
       this.connectionState = 'new';
       this.iceConnectionState = 'new';
       this.iceGatheringState = 'complete';
+      this.channels = [];
       registry.set(this.sdp, this);
     }
     async createOffer() { return {type:'offer', sdp:this.sdp}; }
     async createAnswer() { return {type:'answer', sdp:this.sdp}; }
     async setLocalDescription(desc) { this.localDescription = desc; }
-    createDataChannel(label) { return (this.channel = new DataChannel(label)); }
+    createDataChannel(label, options) {
+      const channel = new DataChannel(label, options);
+      this.channels.push(channel);
+      this.constructor.createdChannels.push(channel);
+      return channel;
+    }
     async setRemoteDescription(desc) {
       this.remoteDescription = desc;
       const other = registry.get(desc.sdp);
       assert.ok(other, 'unknown remote description');
       if (desc.type === 'offer') {
-        this.channel = new DataChannel(other.channel.label);
-        this.channel.other = other.channel;
-        other.channel.other = this.channel;
-        this.notify('datachannel', {channel:this.channel});
+        for (const remote of other.channels) {
+          const channel = new DataChannel(remote.label, remote.options);
+          this.channels.push(channel);
+          channel.other = remote;
+          remote.other = channel;
+          this.notify('datachannel', {channel});
+        }
       } else {
         for (const peer of [this, other]) {
           peer.connectionState = peer.iceConnectionState = 'connected';
           peer.notify('connectionstatechange');
-          peer.channel.readyState = 'open';
-          peer.channel.notify('open');
+          for (const channel of peer.channels) {
+            channel.readyState = 'open';
+            channel.notify('open');
+          }
         }
       }
     }
     close() {
       this.connectionState = this.iceConnectionState = 'closed';
-      this.channel?.close();
+      for (const channel of this.channels) channel.close();
       registry.delete(this.sdp);
     }
   };
@@ -124,8 +137,23 @@ function makeRoom(t) {
     t.after(() => link.close());
     return {link, states, packets};
   }
-  return {mqttLib, open, token};
+  return {mqttLib, open, token, Peer};
 }
+
+test('observations skip congestion without delaying reliable control messages', async t => {
+  const room = makeRoom(t), host = room.open('host'), camera = room.open('camera');
+  await until(() => camera.states.at(-1) === 'connected', 'peers paired');
+  const frames = room.Peer.createdChannels.find(c => c.label === 'desk-observations');
+  assert.deepEqual(frames.options, {ordered:false, maxRetransmits:0});
+  const reading = {type:'camera-observation', seq:1, landmarks:[[2,.42,.27,.97]]};
+  frames.other.bufferedAmount = 200;
+  assert.equal(camera.link.send(reading), false);
+  assert.equal(camera.link.send({type:'clock-pong'}), true);
+  frames.other.bufferedAmount = 0;
+  assert.equal(camera.link.send({...reading, seq:2}), true);
+  await until(() => host.packets.length === 2, 'control and latest observation arrive');
+  assert.deepEqual(host.packets, [{type:'clock-pong'}, {...reading, seq:2}]);
+});
 
 test('invitation tokens are 32 random bytes encoded as hex', () => {
   const a = createSideToken(), b = createSideToken();

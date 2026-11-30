@@ -1,7 +1,7 @@
 import {createWorkspaceAudio} from './workspace-audio.mjs';
 import {roomFromURL} from './cooler-core.mjs?v=desk-room';
 import {createWorkspaceSender} from './workspace-sync.mjs';
-import {mountSideHost} from './workspace-side-host.mjs?v=side-posture1';
+import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=room-fusion';
 
 const $ = id => document.getElementById(id);
 const FRESH_MS = 6000;
@@ -21,7 +21,6 @@ let latest = null;
 let pending = null;
 let notice = '';
 const room = roomFromURL(location.href);
-const sideHost = mountSideHost(room);
 const senders = new Map();
 let visionDisposer = null;
 let visionLoading = false;
@@ -49,6 +48,7 @@ function release(group) {
   senders.delete(group);
 }
 
+const cameraInputs = mountCameraInputs(room, publish);
 publish('panel', {open: true}, {ttlMs: 0});
 
 function write(id, value) {
@@ -353,12 +353,16 @@ async function mountWorkspace() {
   const token = ++visionGeneration;
   const current = () => token === visionGeneration;
   try {
-    const {mountVision} = await import('./workspace-vision.mjs?v=desk-control');
+    const {mountVision} = await import('./workspace-vision.mjs?v=room-fusion');
     if (!current()) return;
     visionDisposer = mountVision($('vision-panel'), {
       room,
       initialHand: hand,
       getAngleState: angleForCamera,
+      getWorkspacePlace: cameraInputs.getWorkspacePlace,
+      onObservation(packet) {
+        if (current()) cameraInputs.frontObservation(packet);
+      },
       onMetrics(next) {
         if (!current()) return;
         metrics = next;
@@ -383,6 +387,7 @@ async function mountWorkspace() {
       onCameraChange(active) {
         if (!current()) return;
         cameraActive = active;
+        cameraInputs.frontConnection(active);
         if (active) reflectPose();
         else {
           frame = frameAt = metrics = null;
@@ -429,6 +434,7 @@ function updateRoute() {
     if (key === next) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
+  cameraInputs.routeChanged();
   if (activeView === next) return;
   activeView = next;
   showCameraStop();
@@ -448,8 +454,11 @@ for (const id of ['workspace-tab', 'angle-tab', 'cooling-tab']) {
   });
 }
 window.addEventListener('popstate', updateRoute);
+window.addEventListener('hashchange', () => {
+  if (roomFromURL(location.href) !== room) location.reload();
+});
 window.addEventListener('pagehide', () => {
-  sideHost.reset();
+  cameraInputs.suspend();
   sound?.dispose();
   sound = null;
   audioMenu.open = false;
@@ -461,6 +470,7 @@ window.addEventListener('pagehide', () => {
 });
 window.addEventListener('pageshow', event => {
   if (event.persisted) {
+    cameraInputs.restore();
     publish('panel', {open: true}, {ttlMs: 0});
     openAudioSession();
     updateRoute();

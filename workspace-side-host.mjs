@@ -1,5 +1,6 @@
 import {workspaceURL} from './cooler-core.mjs';
 import {createWorkspaceSender} from './workspace-sync.mjs';
+import {makeCameraClock} from './workspace-camera-clock.mjs';
 
 const FRESH_MS = 3500;
 const qualityText = {
@@ -30,13 +31,36 @@ function drawQR(url) {
   });
 }
 
-export function mountSideHost(room) {
+export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onConnection}) {
   const el = id => document.getElementById(id);
-  const state = el('side-state'), posture = el('side-posture-value'), help = el('side-help');
-  const invite = el('side-invite'), inviteLink = el('side-link'), qr = el('side-qr');
-  const start = el('side-invite-start'), stop = el('side-invite-stop'), retry = el('side-retry');
+  const field = name => el(slot + '-' + name);
+  const state = field('state'), posture = field('posture-value'), help = field('help');
+  const invite = field('invite'), inviteLink = field('link'), qr = field('qr');
+  const start = field('invite-start'), stop = field('invite-stop'), retry = field('retry');
+  const clock = makeCameraClock();
   let token = '', link = null, sender = null, generation = 0, connection = 'idle';
-  let timer, lastSeq = -1;
+  let timer, pingTimer, lastSeq = -1, lastObservation = -1, confirmedEpoch = null, requestedEpoch = null;
+
+  function syncPlace() {
+    const place = getWorkspacePlace();
+    if (requestedEpoch !== place.epoch) { requestedEpoch = place.epoch; lastObservation = -1; }
+    if (connection === 'connected' && confirmedEpoch !== place.epoch)
+      link?.send({type:'workspace-place', mode:place.mode, epoch:place.epoch});
+    if (token && inviteLink.hasAttribute('href')) {
+      const url = new URL(inviteLink.href);
+      if (url.searchParams.get('place') !== place.mode) {
+        url.searchParams.set('place', place.mode);
+        showInvite(url.href);
+      }
+    }
+  }
+  function showInvite(url) {
+    inviteLink.href = url;
+    const current = generation;
+    drawQR(url).then(src => {
+      if (current === generation && inviteLink.href === url) { qr.src=src; qr.hidden=false; }
+    }).catch(() => {});
+  }
 
   function display(label, note) {
     if (posture.textContent !== label) posture.textContent = label;
@@ -49,7 +73,25 @@ export function mountSideHost(room) {
     display('—', note);
   }
   function report(packet) {
-    if (connection !== 'connected' || packet?.type !== 'side-posture' ||
+    if (connection !== 'connected' || !packet) return;
+    if (packet.type === 'clock-pong') { clock.accept(packet); return; }
+    if (packet.type === 'camera-observation') {
+      if (!Number.isSafeInteger(packet.seq) || packet.seq <= lastObservation ||
+          packet.sceneEpoch !== getWorkspacePlace().epoch) return;
+      confirmedEpoch = packet.sceneEpoch;
+      lastObservation = packet.seq;
+      const timing = clock.map(packet.capturedAt);
+      if (timing) onObservation(slot, packet, timing);
+      if (slot === 'oblique' && Array.isArray(packet.landmarks)) {
+        const count = packet.landmarks.length;
+        display(timing && count ? '관측 중' : '—', !timing ? '촬영 시각을 맞추고 있습니다.' :
+          count ? '' : '한 사람의 상체가 보이게 하세요.');
+        clearTimeout(timer);
+        timer = setTimeout(() => clearReading('새 관측을 기다립니다.'),1500);
+      }
+      return;
+    }
+    if (slot !== 'side' || packet.type !== 'side-posture' ||
         typeof packet.quality !== 'string' || !Object.hasOwn(qualityText, packet.quality) ||
         !Number.isSafeInteger(packet.seq) || packet.seq < 0 || packet.seq <= lastSeq) return;
     lastSeq = packet.seq;
@@ -71,11 +113,23 @@ export function mountSideHost(room) {
     const entered = next !== connection && next === 'connected';
     if (entered) lastSeq = -1;
     connection = next;
-    state.textContent = linkText[next] ?? linkText.error;
+    state.textContent = next === 'connected' && slot === 'oblique' ? '사선 카메라 연결됨' : linkText[next] ?? linkText.error;
+    onConnection(slot,next === 'connected');
     retry.hidden = next !== 'disconnected' && next !== 'error';
     if (next === 'connected') {
       invite.hidden = true;
+      if (entered) {
+        lastObservation = -1; confirmedEpoch = null;
+        clock.reset();
+        const probe = () => {syncPlace(); clock.ping(packet => link?.send(packet));};
+        probe();
+        clearInterval(pingTimer);
+        pingTimer = setInterval(probe,2200);
+      }
     } else {
+      clearInterval(pingTimer);
+      if (lastObservation >= 0) onObservation(slot,null,null);
+      lastObservation = -1;
       invite.hidden = !token;
       clearReading(next === 'error' || next === 'disconnected' ? '두 기기를 같은 Wi-Fi에 연결한 뒤 다시 시도하세요.' : '');
     }
@@ -84,13 +138,17 @@ export function mountSideHost(room) {
     if (stopCapture && connection === 'connected') link?.send({type: 'stop-capture'});
     generation++;
     connection = 'idle';
+    clearInterval(pingTimer);
+    clock.reset();
+    onConnection(slot,false);
+    onObservation(slot,null,null);
     clearReading();
     sender?.close(); sender = null;
     link?.close(); link = null;
-    token = ''; lastSeq = -1;
+    token = ''; lastSeq = lastObservation = -1; confirmedEpoch = requestedEpoch = null;
     qr.removeAttribute('src'); qr.hidden = true;
     inviteLink.removeAttribute('href');
-    el('side-copy-status').textContent = '';
+    field('copy-status').textContent = '';
     invite.hidden = retry.hidden = stop.hidden = true;
     start.hidden = false;
     state.textContent = '연결 전';
@@ -101,17 +159,15 @@ export function mountSideHost(room) {
     start.hidden = true; stop.hidden = false;
     updateLink('connecting');
     try {
-      const {createSideToken, openSideLink} = await import('./workspace-side-link.mjs');
+      const {createSideToken, openSideLink} = await import('./workspace-side-link.mjs?v=multiview');
       if (current !== generation) return;
       token = existingToken || createSideToken();
       const url = new URL(workspaceURL(location.href, room, 'camera'));
-      url.hash = new URLSearchParams({room, pair: token});
-      inviteLink.href = url.href;
+      url.searchParams.set('place', getWorkspacePlace().mode);
+      url.hash = new URLSearchParams({room, pair: token, slot});
+      showInvite(url.href);
       invite.hidden = false;
-      drawQR(url.href).then(src => {
-        if (current === generation) { qr.src = src; qr.hidden = false; }
-      }).catch(() => {});
-      sender = createWorkspaceSender(room, 'side-posture');
+      if (slot === 'side') sender = createWorkspaceSender(room, 'side-posture');
       link = openSideLink({token, role: 'host',
         onState(next) { if (current === generation) updateLink(next); },
         onData(packet) { if (current === generation) report(packet); }
@@ -124,14 +180,14 @@ export function mountSideHost(room) {
   start.addEventListener('click', () => open());
   stop.addEventListener('click', () => reset());
   retry.addEventListener('click', () => open(token));
-  el('side-copy').addEventListener('click', async () => {
+  field('copy').addEventListener('click', async () => {
     const current = generation;
     try {
       await navigator.clipboard.writeText(inviteLink.href);
-      if (current === generation) el('side-copy-status').textContent = '초대 링크를 복사했습니다.';
+      if (current === generation) field('copy-status').textContent = '초대 링크를 복사했습니다.';
     } catch {
-      if (current === generation) el('side-copy-status').textContent = '촬영 링크를 길게 누르거나 우클릭해 주소를 복사하세요.';
+      if (current === generation) field('copy-status').textContent = '촬영 링크를 길게 누르거나 우클릭해 주소를 복사하세요.';
     }
   });
-  return {reset};
+  return {reset, syncPlace};
 }

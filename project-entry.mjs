@@ -1,4 +1,4 @@
-import {pageURL, roomFromURL, workspaceURL} from './cooler-core.mjs?v=desk-room';
+import {pageURL, roomFromURL, workspaceURL} from './cooler-core.mjs?v=desk-places';
 import {normalizeRoom as flightRoom} from './flight-core.mjs?v=1011-q2';
 import {viewerSession} from './flight-mqtt.mjs?v=1130-led';
 

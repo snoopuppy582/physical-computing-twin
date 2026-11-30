@@ -8,8 +8,8 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
   <script>if (new URLSearchParams(location.search).get('view') === 'camera') document.documentElement.dataset.cameraHelper = 'true';</script>
-  <link rel="stylesheet" href="workspace-panel.css?v=side-posture1">
-  <link rel="stylesheet" href="workspace-vision.css?v=desk-control">
+  <link rel="stylesheet" href="workspace-panel.css?v=room-fusion">
+  <link rel="stylesheet" href="workspace-vision.css?v=room-fusion">
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
 <body class="desk-control">
@@ -108,13 +108,27 @@
     </section>
     </div>
     <div id="workspace-panel" hidden>
+      <section class="camera-layout-card" aria-labelledby="camera-layout-heading">
+        <h2 id="camera-layout-heading">촬영 공간</h2>
+        <fieldset class="place-options">
+          <legend class="sr-only">촬영 장소 선택</legend>
+          <label><input type="radio" name="workspace-place" value="home" checked>내 집</label>
+          <label><input type="radio" name="workspace-place" value="away">다른 장소</label>
+        </fieldset>
+        <dl class="capture-status">
+          <div><dt>관측 중인 카메라</dt><dd><span id="multiview-inputs">0/3대 관측</span></dd></div>
+          <div><dt>카메라 시각 동기화</dt><dd><span id="multiview-status">관측 대기</span></dd></div>
+          <div><dt>집 스캔 기준</dt><dd><span id="map-tracking-status">관측 대기</span></dd></div>
+        </dl>
+      </section>
+      <div class="aux-camera-grid">
       <section class="side-control" aria-labelledby="side-title">
         <div class="side-summary">
           <div><h2 id="side-title">측면 카메라</h2><p id="side-state" role="status">연결 전</p></div>
           <div class="side-posture-reading"><span>측면 머리 위치 <small>어깨 기준</small></span><strong id="side-posture-value">—</strong></div>
         </div>
         <div class="side-invite-actions">
-          <button id="side-invite-start" type="button">측면 카메라 연결</button>
+          <button id="side-invite-start" data-invite-start type="button">측면 카메라 연결</button>
           <button id="side-retry" type="button" hidden>다시 연결</button>
           <button id="side-invite-stop" type="button" hidden>연결 종료</button>
         </div>
@@ -127,7 +141,27 @@
         </div>
         <p id="side-help" class="side-help" role="status" hidden></p>
       </section>
-      <div id="vision-panel" class="workspace-vision-slot" aria-label="카메라 보정"></div>
+      <section class="side-control" aria-labelledby="oblique-title">
+        <div class="side-summary">
+          <div><h2 id="oblique-title">사선 카메라</h2><p id="oblique-state" role="status">연결 전</p></div>
+          <div class="side-posture-reading"><span>사선 관측</span><strong id="oblique-posture-value">—</strong></div>
+        </div>
+        <div class="side-invite-actions">
+          <button id="oblique-invite-start" data-invite-start type="button">사선 카메라 연결</button>
+          <button id="oblique-retry" type="button" hidden>다시 연결</button>
+          <button id="oblique-invite-stop" type="button" hidden>연결 종료</button>
+        </div>
+        <div id="oblique-invite" class="side-invite" hidden>
+          <img id="oblique-qr" alt="사선 카메라 초대 QR" width="144" height="144" hidden>
+          <div><p>반대쪽 사선에 놓을 기기에서 QR이나 링크를 여세요.</p>
+            <div class="side-invite-links"><button id="oblique-copy" type="button">링크 복사</button><a id="oblique-link" target="_blank" rel="noopener noreferrer">촬영 링크 열기 ↗</a></div>
+            <span id="oblique-copy-status" role="status"></span>
+          </div>
+        </div>
+        <p id="oblique-help" class="side-help" role="status" hidden></p>
+      </section>
+      </div>
+      <div id="vision-panel" class="workspace-vision-slot" aria-label="정면 카메라"></div>
       <div class="chair-setting">
         <label for="chair-position">의자 수동 배치</label>
         <input id="chair-position" type="range" min="-18" max="18" step="1" value="0" aria-valuetext="가운데">
@@ -175,6 +209,6 @@
   </div>
   <main id="camera-helper-root" hidden></main>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-control-entry.mjs?v=side-posture1"></script>
+  <script type="module" src="workspace-control-entry.mjs?v=room-fusion"></script>
 </body>
 </html>

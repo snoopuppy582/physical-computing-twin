@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f4f6f2">
-  <title>내 방 디지털 트윈 | 노트북 사용 환경 통합 관리 시스템</title>
-  <meta name="description" content="스캔한 내 방에서 사람의 자세와 의자 위치, 노트북 화면의 움직임, 냉각 상태를 한눈에 봅니다.">
+  <title>작업 공간 디지털 트윈 | 노트북 사용 환경 통합 관리 시스템</title>
+  <meta name="description" content="카메라가 관측한 자세와 노트북 화면 경사, 온도를 작업 공간의 3D 장면에서 확인합니다.">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="workspace-viewer.css?v=1">
+  <link rel="stylesheet" href="workspace-viewer.css?v=2">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
@@ -23,21 +23,22 @@
   </header>
   <main class="app-main">
     <div class="page-heading">
-      <h1>내 방 디지털 트윈</h1>
+      <h1 id="twin-title">작업 공간 디지털 트윈</h1>
       <div class="link-status" role="status"><span id="link-state" class="status-chip">제어판 연결 대기</span></div>
     </div>
     <div class="viewer-layout">
       <section class="scene-card" aria-labelledby="scene-heading">
         <div class="scene-toolbar">
-          <h2 id="scene-heading">책상 장면</h2>
+          <h2 id="scene-heading">작업 공간</h2>
           <div class="body-switch" role="group" aria-label="인체 표시">
             <button type="button" data-body-mode="human" aria-pressed="true">3D 인체</button>
             <button type="button" data-body-mode="skeleton" aria-pressed="false">스켈레톤</button>
           </div>
         </div>
         <div class="scene-window">
-          <div id="human-model" class="scene-model" role="img" aria-label="내 방의 책상, 의자에 앉은 인체, 노트북과 냉각팬을 함께 보여 주는 3D 장면"></div>
-          <span class="scene-message" id="room-status" role="status">방 스캔을 불러오는 중</span>
+          <div id="human-model" class="scene-model" role="img" aria-label="사람, 의자와 노트북의 3D 장면"></div>
+          <span class="scene-message" id="room-status" role="status" hidden></span>
+          <span class="map-legend" id="map-legend" hidden>여러 시점에서 확인한 관절</span>
         </div>
         <div class="camera-toolbar" role="group" aria-label="시점 선택">
           <span class="toolbar-label">시점</span>
@@ -51,6 +52,10 @@
         <div class="scene-foot">
           <span id="scene-status" role="status">3D 인체를 불러오는 중</span>
           <span>드래그로 회전 · 확대 및 축소</span>
+        </div>
+        <div class="camera-summary">
+          <div><strong>카메라 <span id="viewer-camera-count">0/3</span></strong><span id="viewer-camera-slots">연결 대기</span></div>
+          <div><span id="viewer-map-status">위치 확인 대기</span><span id="viewer-coverage" hidden></span></div>
         </div>
       </section>
       <aside class="telemetry" aria-label="현재 작업 환경">
@@ -96,6 +101,6 @@
     <a href="flight.html">비행기와 ESP32 실습 <span aria-hidden="true">↗</span></a>
   </footer>
   <noscript>디지털 트윈을 보려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-viewer.mjs?v=side-posture1"></script>
+  <script type="module" src="workspace-viewer.mjs?v=multiview1"></script>
 </body>
 </html>

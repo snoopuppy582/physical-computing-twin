@@ -14,6 +14,10 @@ export function roomFromURL(href) {
 export function pageURL(href, page, room) {
   const url = new URL(page, href);
   url.search = '';
+  const place = new URL(href).searchParams.get('place');
+  if ((page === 'cooler.html' || page === 'twin-control.html') && (place === 'home' || place === 'away')) {
+    url.searchParams.set('place', place);
+  }
   url.hash = new URLSearchParams({room: normalizeRoom(room) || DEFAULT_ROOM}).toString();
   return url.href;
 }

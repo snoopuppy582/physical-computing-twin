@@ -7,6 +7,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const SIGNAL_BYTES = 64 * 1024;
 const DATA_CHARS = 4096;
+const FRAME_CHARS = 8192;
+const FRAME_LABEL = 'desk-observations';
 const NEGOTIATION_MS = 22000;
 const PING_MS = 2500;
 const hex = bytes => Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
@@ -81,26 +83,37 @@ export function openSideLink({token, role, onState = () => {}, onData = () => {}
     if (!call || call !== active) return;
     active = null;
     clearTimeout(call.lostTimer);
-    if (call.channel) {
-      call.channel.onopen = call.channel.onclose = call.channel.onmessage = call.channel.onerror = null;
-      call.channel.close();
+    for (const channel of [call.control, call.frames]) {
+      if (!channel) continue;
+      channel.onopen = channel.onclose = channel.onmessage = channel.onerror = null;
+      channel.close();
     }
     call.peer.ondatachannel = call.peer.onconnectionstatechange = call.peer.oniceconnectionstatechange = null;
     call.peer.close();
     status(nextState);
   }
   function attach(call, channel) {
-    if (call !== active || channel.label !== 'desk-camera' || call.channel) { channel.close(); return; }
-    call.channel = channel;
+    const frames = channel.label === FRAME_LABEL;
+    const slot = frames ? 'frames' : 'control';
+    if (call !== active || (!frames && channel.label !== 'desk-camera') || call[slot]) {
+      channel.close();
+      return;
+    }
+    call[slot] = channel;
     channel.onopen = () => {
-      if (call === active) { call.live = true; status('connected'); }
+      if (!frames && call === active) { call.live = true; status('connected'); }
     };
-    channel.onclose = channel.onerror = () => drop(call, 'disconnected');
+    channel.onclose = channel.onerror = () => {
+      if (frames) { if (call.frames === channel) call.frames = null; }
+      else drop(call, 'disconnected');
+    };
     channel.onmessage = event => {
-      if (active !== call || typeof event.data !== 'string' || event.data.length > DATA_CHARS) return;
+      if (active !== call || typeof event.data !== 'string' ||
+          event.data.length > (frames ? FRAME_CHARS : DATA_CHARS)) return;
       let value;
       try { value = JSON.parse(event.data); } catch { return; }
-      if (value && typeof value === 'object' && !Array.isArray(value)) onData(value);
+      if (value && typeof value === 'object' && !Array.isArray(value) &&
+          (value.type === 'camera-observation') === frames) onData(value);
     };
     if (channel.readyState === 'open') channel.onopen();
   }
@@ -150,6 +163,9 @@ export function openSideLink({token, role, onState = () => {}, onData = () => {}
         try {
           const call = makeCall(from, crypto.randomUUID());
           attach(call, call.peer.createDataChannel('desk-camera'));
+          // A new frame supersedes a missing one. A lost observation must not
+          // delay later frames or a reliable stop / location change.
+          attach(call, call.peer.createDataChannel(FRAME_LABEL, {ordered:false, maxRetransmits:0}));
           await describe(call);
         } catch { if (active) drop(active, 'error'); else status('error'); }
       }
@@ -203,12 +219,13 @@ export function openSideLink({token, role, onState = () => {}, onData = () => {}
   start().catch(() => status('error'));
   return {
     send(value) {
-      const channel = active?.channel;
-      if (!value || typeof value !== 'object' || Array.isArray(value) ||
-          channel?.readyState !== 'open' || channel.bufferedAmount > 8192) return false;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+      const frames = value.type === 'camera-observation';
+      const channel = frames ? active?.frames : active?.control;
+      if (channel?.readyState !== 'open' || channel.bufferedAmount > (frames ? 0 : 8192)) return false;
       try {
         const body = JSON.stringify(value);
-        if (typeof body !== 'string' || body.length > DATA_CHARS) return false;
+        if (typeof body !== 'string' || body.length > (frames ? FRAME_CHARS : DATA_CHARS)) return false;
         channel.send(body);
         return true;
       } catch { return false; }

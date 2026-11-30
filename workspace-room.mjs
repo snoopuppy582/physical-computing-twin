@@ -32,8 +32,17 @@ function createScreenCovers(data) {
   return covers;
 }
 
-export async function loadWorkstationScan({renderer, onDirty, device}) {
-  const {SparkRenderer, SplatMesh, dyno} = await import('./vendor/spark/spark.module.js');
+export async function loadWorkstationScan({renderer, onDirty, device, signal}) {
+  signal?.throwIfAborted();
+  async function readAsset(name, json = false) {
+    const response = await fetch(new URL(name,assets), {signal});
+    if (!response.ok) throw new Error('Room scan unavailable');
+    return json ? response.json() : new Uint8Array(await response.arrayBuffer());
+  }
+  const [{SparkRenderer, SplatMesh, dyno}, fixedBytes, chairBytes, placement] = await Promise.all([
+    import('./vendor/spark/spark.module.js'), readAsset('room-no-chair.spz?v=clean1'),
+    readAsset('chair.spz?v=clean1'), readAsset('scene.json',true)]);
+  signal?.throwIfAborted();
   const cutDirection = dyno.dynoVec3(new Vector3());
   const cutDepth = dyno.dynoFloat(1);
   const number = value => dyno.dynoConst('float', value);
@@ -60,19 +69,16 @@ export async function loadWorkstationScan({renderer, onDirty, device}) {
     const unobstructed = dyno.sub(number(1),dyno.mul(keys,folded));
     return {gsplat: dyno.combineGsplat({gsplat, opacity:dyno.mul(alpha,dyno.mul(unobstructed,dyno.step(y,ceiling)))})};
   });
-  const room = new SplatMesh({url: new URL('room-no-chair.spz', assets).href,
+  const room = new SplatMesh({fileBytes:fixedBytes, fileName:'room-no-chair.spz',
     objectModifier:cutaway, editable:false, raycastable:false});
-  const chair = new SplatMesh({url: new URL('chair.spz', assets).href, editable:false, raycastable:false});
+  const chair = new SplatMesh({fileBytes:chairBytes, fileName:'chair.spz', editable:false, raycastable:false});
   const fixed = new Group();
   const direction = new Vector3();
   let spark;
   let covers;
   try {
-    const manifest = fetch(new URL('scene.json', assets)).then(response => {
-      if (!response.ok) throw new Error('Room manifest unavailable');
-      return response.json();
-    });
-    const [ , , placement] = await Promise.all([room.initialized, chair.initialized, manifest]);
+    await Promise.all([room.initialized, chair.initialized]);
+    signal?.throwIfAborted();
     room.name = 'Room scan without chair';
     chair.name = 'Separated chair';
     covers = createScreenCovers(placement.screenCovers);

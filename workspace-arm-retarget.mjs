@@ -1,5 +1,6 @@
 import { Vector3 } from './vendor/three/three.module.js';
 import { isArmPointVisible } from './workspace-arm-landmarks.mjs';
+import {mapDirection} from './workspace-map-pose.mjs';
 
 function imagePoint(frame, index) {
   const p = frame?.landmarks?.[index];
@@ -61,13 +62,13 @@ function elbowFromWrist(frame, side, upperLength, forearmLength, metersPerImageH
   return {upper: elbow.clone().normalize(), forearm: axis.multiplyScalar(distance).sub(elbow).normalize()};
 }
 
-export function armDirections(frame, side, upperLength, forearmLength, shoulderBreadth) {
+export function armDirections(frame, side, upperLength, forearmLength, shoulderBreadth, mappedPoints) {
   const s = 11 + side, e = 13 + side, w = 15 + side;
   const left = imagePoint(frame, 11), right = imagePoint(frame, 12);
   const span = left && right ? left.distanceTo(right) : 0;
   const scale = span > .10 ? shoulderBreadth / span : null;
-  const upper = observedDirection(frame, s, e, scale, upperLength);
-  const forearm = observedDirection(frame, e, w, scale, forearmLength);
+  const upper = mapDirection(mappedPoints,s,e) || observedDirection(frame, s, e, scale, upperLength);
+  const forearm = mapDirection(mappedPoints,e,w) || observedDirection(frame, e, w, scale, forearmLength);
   const inferred = !upper && !forearm && elbowFromWrist(frame, side, upperLength, forearmLength, scale);
   return {
     upper: upper || inferred?.upper || null,
