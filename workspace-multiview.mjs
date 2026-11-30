@@ -105,7 +105,7 @@ function fit(sights) {
       Math.hypot(...sub(refined,best.point)) > .03*Math.hypot(...sub(refined,sights[i].camera.center));
     if (!best || views>best.views || (views===best.views && mean<best.mean)) {
       ambiguous = Boolean(conflict);
-      best = {point:refined,views,reprojection,mean};
+      best = {point:refined,views,reprojection,mean,contributors};
     } else if (conflict) ambiguous=true;
   }
   return ambiguous ? null : best;
@@ -195,6 +195,7 @@ export function createMultiViewFusion() {
       const match=aligned(indices.map(i=>history.get(slots[i])),now);
       if (match) groups.push({match,indices});
     }
+    const renderedSources = {};
     const joints=[], shared=new Set();
     for (const i of covered) {
       for (const {match,indices} of groups) {
@@ -202,10 +203,17 @@ export function createMultiViewFusion() {
         shared.add(i);
         if (mode!=='home') break;
         const sights=match.filter(f=>f.camera && f.camera.validUntil>=now)
-          .map(f=>makeSight(f,f.points.get(i))).filter(Boolean);
+          .map(f=>{
+            const sight=makeSight(f,f.points.get(i));
+            if (sight) { sight.sourceTime=f.time; sight.slot=slots[indices[match.indexOf(f)]]; }
+            return sight;
+          }).filter(Boolean);
         if (sights.length<2) continue;
         const result=fit(sights);
         if (result) {
+          for (const ray of result.contributors) {
+            renderedSources[ray.slot]=Math.min(renderedSources[ray.slot] ?? Infinity,ray.sourceTime);
+          }
           const [x,y,z]=result.point;
           joints.push({i,x,y,z,views:result.views,reprojection:result.reprojection});
         }
@@ -220,7 +228,7 @@ export function createMultiViewFusion() {
       localized:Boolean(current[j].camera && current[j].camera.validUntil>=now)
     }]));
     return {mode,observed:slots.length,slots,localized:current.filter(f=>f.camera && f.camera.validUntil>=now).length,
-      coverage:covered.length,complementary,paired:shared.size,joints,sourceStats,
+      coverage:covered.length,complementary,paired:shared.size,joints,renderedSources,sourceStats,
       updatedAt:current.length ? Math.max(...current.map(f=>f.time)) : null};
   }
   return {setMode,setCamera,update,snapshot};
@@ -238,6 +246,10 @@ export function createFusionRunner(emit) {
     last=serialized;
     emit(value,epoch);
   }
+  let pending=null;
+  function schedule() {
+    if (pending===null) pending=setTimeout(()=>{pending=null;flush();},8);
+  }
   const timer=setInterval(flush,100);
   return {
     handle(message) {
@@ -249,9 +261,9 @@ export function createFusionRunner(emit) {
         core.setCamera(message.slot,message.camera);
       } else if (message.op==='frame') {
         core.update(message.slot,message.frame,message.timing);
-        if (message.frame===null) { last='';flush(); }
+        if (message.frame===null) { last='';flush(); } else schedule();
       }
     },
-    close() { clearInterval(timer); }
+    close() { clearInterval(timer); clearTimeout(pending); }
   };
 }

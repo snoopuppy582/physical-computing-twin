@@ -20,6 +20,7 @@ let room, receiver, model, mqtt, timer, generation = 0;
 let bodyMode = 'human', view = 'three-quarter';
 let signal, duty, ack, lastCommand, lastReport, broker;
 let sceneError, scanState, humanState, contextLost;
+let latencyChannel, mappedTimes={}, frontTime=null;
 let lastFrame, lastHand, lastZ, lastAngle, lastLid, lastDuty;
 let place, sceneEpoch, lastJoints, placeOpenedAt;
 const state = new Map();
@@ -81,6 +82,7 @@ function renderMultiview(now) {
   const joints = place === 'home' && scanState === 'ready' && located >= 2 && Array.isArray(sample.joints) && sample.joints.length
     ? sample.joints : null;
   if (joints !== lastJoints) {
+    mappedTimes = joints ? sample.renderedSources ?? {} : {};
     const count = model?.setMapJoints(joints || []) || 0;
     stage.dataset.mapJoints = String(count);
     lastJoints = joints;
@@ -124,7 +126,7 @@ function renderPose(now) {
   const frame = pose?.active && fresh(pose.frameAt, now, 2500) ? pose.frame ?? null : null;
   const hand = pose?.hand === 'left' ? 'left' : 'right';
   if (hand !== lastHand) model?.setHand(hand);
-  if (frame !== lastFrame) model?.setFrame(frame);
+  if (frame !== lastFrame) { frontTime = frame ? pose.frameAt : null; model?.setFrame(frame); }
   lastFrame = frame;
   lastHand = hand;
   const fromMap = stage.dataset.mapPose === 'true';
@@ -284,6 +286,10 @@ async function loadScene(token) {
     const {mountHuman} = await import('./workspace-human.mjs?v=multiview2');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
+      onPoseDrawn() {
+        const times = {...(frontTime ? {front:frontTime} : {}), ...mappedTimes};
+        latencyChannel?.postMessage({epoch:sceneEpoch,times,drawn:Date.now()});
+      },
       onStatus({state, message}) {
         if (token !== generation) return;
         humanState = state;
@@ -314,6 +320,7 @@ async function loadScene(token) {
 
 function start() {
   room = roomFromURL(location.href);
+  latencyChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('desk-latency:'+room):null;
   // Old control tabs replay their original location when a viewer joins.
   // A local location choice takes priority over that replay.
   const linkedPlace = initialPlace();
@@ -392,6 +399,7 @@ function start() {
 }
 
 function stop() {
+  latencyChannel?.close(); latencyChannel=null; mappedTimes={};frontTime=null;
   ++generation;
   clearInterval(timer);
   receiver?.close();

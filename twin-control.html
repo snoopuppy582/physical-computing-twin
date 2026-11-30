@@ -157,6 +157,11 @@
           <div><dt>카메라 시각 동기화</dt><dd><span id="multiview-status">관측 대기</span></dd></div>
           <div><dt>집 스캔 기준</dt><dd><span id="map-tracking-status">관측 대기</span></dd></div>
         </dl>
+        <details open><summary>카메라별 처리 지연</summary>
+          <div style="overflow-x:auto"><table style="width:100%;text-align:center;font-variant-numeric:tabular-nums"><thead><tr><th>카메라</th><th>촬영→검출</th><th>추론만</th><th>전달</th><th>수신→3D</th><th>전체</th></tr></thead><tbody>
+<tr id="latency-front"><th>정면</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr id="latency-oblique"><th>사선</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr id="latency-side"><th>측면</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          </tbody></table></div><small>추론은 첫 칸에 포함됩니다. 촬영 시각이 없으면 프레임 표시·읽기부터 추정하며, 3D에 반영된 프레임만 전체 시간이 표시됩니다. 마지막 시점은 브라우저의 렌더 제출입니다.</small>
+        </details>
       </section>
       <div class="aux-camera-grid">
       <section class="side-control" aria-labelledby="side-title">

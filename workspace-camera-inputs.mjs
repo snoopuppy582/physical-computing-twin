@@ -17,6 +17,29 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   let mode, epoch, latest, fusion = null, suspended = false;
   let helpers = [];
 
+  const histories = new Map(slots.map(slot=>[slot,new Map()]));
+  const ack = new Map();
+  const channel = typeof BroadcastChannel==='function' ? new BroadcastChannel('desk-latency:'+room) : null;
+  if(channel) channel.onmessage=({data})=>{
+    if(data?.epoch!==epoch || !Number.isFinite(data.drawn))return;
+    for(const slot of slots){
+      const time=data.times?.[slot], frame=histories.get(slot).get(time);
+      if(frame && data.drawn>=frame.received && !(ack.get(slot)?.time >= time))ack.set(slot,{...frame,time,drawn:data.drawn});
+    }
+  };
+  const format=n=>Number.isFinite(n)?Math.max(0,Math.round(n))+' ms':'—';
+  setInterval(()=>{
+    for(const slot of slots){
+      const el=document.getElementById('latency-'+slot);
+      if(!el)continue;
+      const history=histories.get(slot), last=Array.from(history.values()).at(-1);
+      const a=ack.get(slot), matched=a && Date.now()-a.time<1800;
+      const f=matched?a:last;
+      const values=f && Date.now()-f.time<1800 ?
+        [format(f.ready),format(f.infer),format(f.received-f.time-f.ready),matched?format(a.drawn-a.received):'—',matched?format(a.drawn-a.time):'—'] : Array(5).fill('—');
+      values.forEach((v,i)=>setText(el.cells[i+1],v));
+    }
+  },350);
   function readMode() {
     const query = new URL(location.href).searchParams.get('place');
     if (validMode(query)) return query;
@@ -62,7 +85,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   function changePlace(next, updateURL) {
     const changed = next !== mode;
     if (changed || !epoch) {
-      mode = next;
+      mode = next; ack.clear(); histories.forEach(h=>h.clear());
       epoch = crypto.randomUUID();
       fusion?.close(); fusion = null;
       latest = empty(mode);
@@ -101,6 +124,9 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
     if (timing.captureAt > now + 15 || now - timing.captureAt > 1500) return;
     // Every registration goes with the original capture, not whatever map pose
     // is current when the worker receives it. Never forward a map in away mode.
+    const history=histories.get(slot);
+    history.set(timing.captureAt,{time:timing.captureAt,received:now,ready:packet.readyMs,infer:packet.inferenceMs});
+    if(history.size>60)history.delete(history.keys().next().value);
     const reported = mode === 'home' ? packet.camera : null;
     const camera = reported && Number.isFinite(reported.ageMs) && reported.ageMs >= 0 &&
       now - timing.captureAt + reported.ageMs < 1800

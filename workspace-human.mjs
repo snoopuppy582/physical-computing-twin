@@ -102,7 +102,7 @@ function buildRig(model) {
     // animate a small torso movement without claiming a measured spine angle.
     if (trunkLeft && trunkRight && hipLeft && hipRight) {
       const spine = trunkLeft.clone().add(trunkRight).sub(hipLeft).sub(hipRight);
-      const lean = clamp(Math.atan2(spine.z, spine.y), -.25, .5);
+      const lean = clamp(Math.atan2(spine.z, spine.y), -.4, 1.42);
       const sway = clamp(-Math.atan2(spine.x, spine.y), -.22, .22);
       axisRotation(bones.Spine, vec(1,0,0), lean*.58);
       axisRotation(bones.Spine1, vec(1,0,0), lean*.42);
@@ -164,7 +164,7 @@ function disposeResources(scene) {
   skeletons.forEach(skeleton => skeleton.dispose());
 }
 
-export function mountHuman(container, {place = 'home', onStatus = () => {}, onRoomState = () => {}} = {}) {
+export function mountHuman(container, {place = 'home', onStatus = () => {}, onRoomState = () => {}, onPoseDrawn = () => {}} = {}) {
   const canvas = document.createElement('canvas');
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   canvas.setAttribute('aria-hidden', 'true');
@@ -236,6 +236,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   function render(now) {
     raf = 0;
     if (disposed || !container.clientWidth || !container.clientHeight) return;
+    const drawingPose = poseDirty && !!rig;
     if (poseDirty) { poseDirty = false; updatePose(); }
     roomScan?.updateCutaway(camera, controls.target, activeView);
     if (device.fanDuty > 0) {
@@ -245,6 +246,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     }
     skeletonView?.update();
     renderer.render(scene,camera);
+    if (drawingPose) onPoseDrawn();
     if (roomScan?.spark.activeSplats > 0 && container.dataset.roomState === 'rendering') roomState('ready');
   }
   function invalidate() {

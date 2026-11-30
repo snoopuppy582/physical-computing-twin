@@ -15,7 +15,7 @@ export function cameraObservation(result, {seq, timestamp, timing, width, height
     landmarks.push([index, round(p.x), round(p.y), round(Math.min(1, confidence))]);
   }
   return {type:'camera-observation', seq, capturedAt:Math.round(performance.timeOrigin + timestamp),
-    timing, width, height, sceneEpoch:epoch, camera, landmarks, engine:result.engine,
+    readyMs:Math.round(performance.now()-timestamp), timing, width, height, sceneEpoch:epoch, camera, landmarks, engine:result.engine,
     inferenceMs:Math.round(result.inferenceMs)};
 }
 
