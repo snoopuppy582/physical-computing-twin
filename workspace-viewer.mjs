@@ -20,6 +20,7 @@ let room, receiver, model, mqtt, timer, generation = 0;
 let bodyMode = 'human', view = 'three-quarter';
 let signal, duty, ack, lastCommand, lastReport, broker;
 let sceneError, scanState, humanState, contextLost;
+let recordingUntil=0;
 let latencyChannel, mappedTimes={}, frontTime=null;
 let lastFrame, lastHand, lastZ, lastAngle, lastLid, lastDuty;
 let place, sceneEpoch, lastJoints, placeOpenedAt;
@@ -286,9 +287,9 @@ async function loadScene(token) {
     const {mountHuman} = await import('./workspace-human.mjs?v=multiview2');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
-      onPoseDrawn() {
+      onPoseDrawn(readPose) {
         const times = {...(frontTime ? {front:frontTime} : {}), ...mappedTimes};
-        latencyChannel?.postMessage({epoch:sceneEpoch,times,drawn:Date.now()});
+        latencyChannel?.postMessage({epoch:sceneEpoch,times,drawn:Date.now(),pose:Date.now()<recordingUntil?readPose():undefined});
       },
       onStatus({state, message}) {
         if (token !== generation) return;
@@ -321,6 +322,9 @@ async function loadScene(token) {
 function start() {
   room = roomFromURL(location.href);
   latencyChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('desk-latency:'+room):null;
+  if(latencyChannel)latencyChannel.onmessage=({data})=>{
+    if(data?.op==='record' && data.epoch===sceneEpoch)recordingUntil=Math.min(Date.now()+25000,data.until);
+  };
   // Old control tabs replay their original location when a viewer joins.
   // A local location choice takes priority over that replay.
   const linkedPlace = initialPlace();

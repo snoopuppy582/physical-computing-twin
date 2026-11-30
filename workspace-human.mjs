@@ -136,7 +136,13 @@ function buildRig(model) {
     }
     return capture();
   }
-  return { joints, seatedPose, capture };
+  function readPose(){
+    const head=worldPosition(bones.Head), hip=worldPosition(bones.Hips);
+    return {right:worldPosition(bones.RightHand).y-worldPosition(bones.RightArm).y,
+      left:worldPosition(bones.LeftHand).y-worldPosition(bones.LeftArm).y,
+      headHeight:head.y-hip.y, headForward:head.z-hip.z};
+  }
+  return { joints, seatedPose, capture, readPose };
 }
 
 const viewOffsets = {
@@ -246,7 +252,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     }
     skeletonView?.update();
     renderer.render(scene,camera);
-    if (drawingPose) onPoseDrawn();
+    if (drawingPose) onPoseDrawn(rig.readPose);
     if (roomScan?.spark.activeSplats > 0 && container.dataset.roomState === 'rendering') roomState('ready');
   }
   function invalidate() {

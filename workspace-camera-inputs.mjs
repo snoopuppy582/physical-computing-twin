@@ -20,8 +20,30 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
   const histories = new Map(slots.map(slot=>[slot,new Map()]));
   const ack = new Map();
   const channel = typeof BroadcastChannel==='function' ? new BroadcastChannel('desk-latency:'+room) : null;
+  let session=null;
+  const button=document.getElementById('latency-record'), phase=document.getElementById('latency-phase');
+  const steps=['정면을 보고 두 손 내리기','오른손만 머리 위로 들기','손 내리고 책상으로 몸 숙이기','다시 바로 앉기'];
+  button?.addEventListener('click',()=>{
+    if(session)return;
+    session={version:1,start:Date.now(),steps,stepMs:6000,inputs:[],renders:[]};
+    button.disabled=true;
+    const tick=()=>{
+      const elapsed=Date.now()-session.start;
+      if(elapsed<24000){
+        phase.textContent=steps[Math.floor(elapsed/6000)]+' · '+Math.ceil((6000-elapsed%6000)/1000)+'초';
+        channel?.postMessage({op:'record',epoch,until:session.start+24000});return;
+      }
+      clearInterval(timer);
+      const href=URL.createObjectURL(new Blob([JSON.stringify(session)],{type:'application/json'}));
+      const a=document.createElement('a');a.href=href;a.download='desk-motion-'+session.start+'.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(href),30000);
+      phase.textContent='기록 완료 · 다운로드 폴더 확인';button.disabled=false;session=null;
+    };
+    const timer=setInterval(tick,250);tick();
+  });
   if(channel) channel.onmessage=({data})=>{
     if(data?.epoch!==epoch || !Number.isFinite(data.drawn))return;
+    if(session && data.pose)session.renders.push({at:data.drawn,times:data.times,pose:data.pose});
     for(const slot of slots){
       const time=data.times?.[slot], frame=histories.get(slot).get(time);
       if(frame && data.drawn>=frame.received && !(ack.get(slot)?.time >= time))ack.set(slot,{...frame,time,drawn:data.drawn});
@@ -124,6 +146,14 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
     if (timing.captureAt > now + 15 || now - timing.captureAt > 1500) return;
     // Every registration goes with the original capture, not whatever map pose
     // is current when the worker receives it. Never forward a map in away mode.
+    if(session){
+      const point=i=>landmarks.find(k=>k[0]===i);
+      const rise=(s,w)=>point(s)&&point(w)?point(s)[2]-point(w)[2]:null;
+      const torso=[11,12,23,24].map(point);
+      session.inputs.push({slot,time:timing.captureAt,received:now,ready:packet.readyMs,infer:packet.inferenceMs,
+        uncertainty:timing.uncertaintyMs,timing:packet.timing,right:rise(12,16),left:rise(11,15),
+        shoulderHipY:torso.every(Boolean)?(torso[2][2]+torso[3][2]-torso[0][2]-torso[1][2])/2:null});
+    }
     const history=histories.get(slot);
     history.set(timing.captureAt,{time:timing.captureAt,received:now,ready:packet.readyMs,infer:packet.inferenceMs});
     if(history.size>60)history.delete(history.keys().next().value);
