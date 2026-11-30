@@ -20,6 +20,7 @@ let room, receiver, model, mqtt, timer, generation = 0;
 let bodyMode = 'human', view = 'three-quarter';
 let signal, duty, ack, lastCommand, lastReport, broker;
 let sceneError, scanState, humanState, contextLost;
+let lastAux;
 let recordingUntil=0;
 let latencyChannel, mappedTimes={}, frontTime=null;
 let lastFrame, lastHand, lastZ, lastAngle, lastLid, lastDuty;
@@ -82,6 +83,10 @@ function renderMultiview(now) {
   const located = Math.max(0,Math.min(observed,Number(sample?.localized) || 0));
   const joints = place === 'home' && scanState === 'ready' && located >= 2 && Array.isArray(sample.joints) && sample.joints.length
     ? sample.joints : null;
+  if (model && lastAux!==sample?.auxiliary) {
+    lastAux=sample?.auxiliary;
+    model.setAuxiliary?.(lastAux || []);
+  }
   if (joints !== lastJoints) {
     mappedTimes = joints ? sample.renderedSources ?? {} : {};
     const count = model?.setMapJoints(joints || []) || 0;
@@ -287,8 +292,8 @@ async function loadScene(token) {
     const {mountHuman} = await import('./workspace-human.mjs?v=multiview2');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
-      onPoseDrawn(readPose) {
-        const times = {...(frontTime ? {front:frontTime} : {}), ...mappedTimes};
+      onPoseDrawn(readPose,auxTimes) {
+        const times = {...(frontTime ? {front:frontTime} : {}), ...auxTimes,...mappedTimes};
         latencyChannel?.postMessage({epoch:sceneEpoch,times,drawn:Date.now(),pose:Date.now()<recordingUntil?readPose():undefined});
       },
       onStatus({state, message}) {

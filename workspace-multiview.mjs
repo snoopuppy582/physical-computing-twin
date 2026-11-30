@@ -125,6 +125,7 @@ function observedFrame(input, timing, camera) {
   }
   const uncertainty = timing.uncertaintyMs;
   return {time:timing.captureAt, uncertainty:Number.isFinite(uncertainty)&&uncertainty>=0 ? uncertainty : Infinity,
+    body:Array.isArray(input.body) ? input.body.slice(0,24).filter(r=>Array.isArray(r)&&r.length===5 && JOINT_IDS.includes(r[0]) && r.every(Number.isFinite) && r.slice(1,4).every(x=>Math.abs(x)<3) && r[4]>=.55 && r[4]<=1) : [],
     camera, width:input.width, height:input.height, points,
     engine:['worker','main'].includes(input.engine) ? input.engine : null,
     inferenceMs:Number.isFinite(input.inferenceMs)&&input.inferenceMs>=0 ? input.inferenceMs : null};
@@ -227,7 +228,8 @@ export function createMultiViewFusion() {
       capturedAt:current[j].time, clockUncertaintyMs:Number.isFinite(current[j].uncertainty)?current[j].uncertainty:null,
       localized:Boolean(current[j].camera && current[j].camera.validUntil>=now)
     }]));
-    return {mode,observed:slots.length,slots,localized:current.filter(f=>f.camera && f.camera.validUntil>=now).length,
+    const auxiliary=current.flatMap((f,i)=>f.body.length && now-f.time<400 ? [{slot:slots[i],time:f.time,body:f.body}] : []);
+    return {auxiliary,mode,observed:slots.length,slots,localized:current.filter(f=>f.camera && f.camera.validUntil>=now).length,
       coverage:covered.length,complementary,paired:shared.size,joints,renderedSources,sourceStats,
       updatedAt:current.length ? Math.max(...current.map(f=>f.time)) : null};
   }

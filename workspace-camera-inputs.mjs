@@ -178,7 +178,7 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
     // Browsers without exposure timestamps give the time a frame was displayed
     // or read. Allow for this sampling delay in addition to the network clock.
     const captureMargin = packet.timing === 'capture' ? 0 : packet.timing === 'presentation' ? 17 : 32;
-    fusion.update(slot,{width,height,landmarks,engine:packet.engine,inferenceMs:packet.inferenceMs},
+    fusion.update(slot,{width,height,landmarks,body:slot==='front'?null:packet.body,engine:packet.engine,inferenceMs:packet.inferenceMs},
       {captureAt:timing.captureAt,uncertaintyMs:timing.uncertaintyMs+captureMargin,camera});
   }
   changePlace(readMode(),false);

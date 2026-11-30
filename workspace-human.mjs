@@ -96,11 +96,30 @@ function buildRig(model) {
   const seatedFloor=floor();
   let standing=false, lastLegs=null, lastSeen=-Infinity;
 
-  function seatedPose(hand, frame, mapped) {
+  const auxTimes={};
+  function seatedPose(hand, frame, mapped, auxiliary=[]) {
+    for(const key of Object.keys(auxTimes))delete auxTimes[key];
+    function backup(indices) {
+      let best=null,quality=0;
+      for(const source of auxiliary){
+        if(Date.now()-source.time>400)continue;
+        const score=Math.min(...indices.map(i=>source.points.get(i)?.score ?? 0));
+        if(score>quality){best=source;quality=score;}
+      }
+      if(!best)return null;
+      auxTimes[best.slot]=best.time;
+      return best.points;
+    }
     restore(seatedRest);
     const frontPoint = index => trackedPoint(frame,index);
+    function group(indices){
+      const points=coherentPoints(mapped,indices,frontPoint);
+      if(points.every(Boolean))return points;
+      const other=backup(indices);
+      return other?indices.map(i=>other.get(i)):points;
+    }
     const legs=sides.map((side,i)=>{
-      const [hip,knee,ankle]=coherentPoints(mapped,[23+i,25+i,27+i],frontPoint);
+      const [hip,knee,ankle]=group([23+i,25+i,27+i]);
       if(!hip || !knee || !ankle)return null;
       const thigh=knee.clone().sub(hip), shin=ankle.clone().sub(knee);
       if(thigh.length()<.07 || shin.length()<.07)return null;
@@ -123,8 +142,8 @@ function buildRig(model) {
       aim(bones[side+'Leg'],bones[side+'Foot'],shin);
     }
     if(lastLegs)model.position.y+=clamp(seatedFloor-floor(),-.13,.62);
-    const [shoulderLeft,shoulderRight] = coherentPoints(mapped,[11,12],frontPoint);
-    const [trunkLeft,trunkRight,hipLeft,hipRight] = coherentPoints(mapped,[11,12,23,24],frontPoint);
+    const [shoulderLeft,shoulderRight] = group([11,12]);
+    const [trunkLeft,trunkRight,hipLeft,hipRight] = group([11,12,23,24]);
     // With seated hips outside the frame, the relative approach cue can still
     // animate a small torso movement without claiming a measured spine angle.
     let trunkRoll = 0;
@@ -165,7 +184,16 @@ function buildRig(model) {
       const sign = side === 'Left' ? 1 : -1;
       const mousing = side.toLowerCase() === hand;
       const sideIndex = side === 'Left' ? 0 : 1;
-      const {upper, forearm, hand: palm} = armDirections(frame, sideIndex, ...armLengths[sideIndex], shoulderBreadth,mapped);
+      let {upper, forearm, hand: palm} = armDirections(frame, sideIndex, ...armLengths[sideIndex], shoulderBreadth,mapped);
+      const arm=[11+sideIndex,13+sideIndex,15+sideIndex];
+      if(!arm.every(i=>mapped?.has(i)) && !arm.every(i=>frontPoint(i))){
+        const complete=backup(arm);
+        const alternate=complete || backup([arm[0],arm[2]]);
+        if(alternate){
+          const observed=armDirections(null,sideIndex,...armLengths[sideIndex],shoulderBreadth,alternate);
+          upper=observed.upper ?? upper; forearm=observed.forearm ?? forearm;
+        }
+      }
       aim(bones[side+'Arm'], bones[side+'ForeArm'], upper || vec(sign*.13,-.92,mousing ? .20 : .36));
       aim(bones[side+'ForeArm'], bones[side+'Hand'], forearm || vec(sign*(mousing ? .15 : -.36),.12,.98));
       orientHand(bones, side, palm || forearm || vec(sign*(mousing ? -.02 : -.16),-.10,1));
@@ -178,7 +206,7 @@ function buildRig(model) {
       left:worldPosition(bones.LeftHand).y-worldPosition(bones.LeftArm).y,
       headHeight:head.y-hip.y, headForward:head.z-hip.z};
   }
-  return { joints, seatedPose, capture, readPose, get standing(){return standing;} };
+  return { auxTimes, joints, seatedPose, capture, readPose, get standing(){return standing;} };
 }
 
 const viewOffsets = {
@@ -273,6 +301,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   controls.maxPolarAngle = Math.PI*.5;
   controls.minPolarAngle = Math.PI*.10;
   let disposed = false, raf = 0, rig = null, lastPoseTime = null, activeFrame = null, hand = 'right';
+  let auxiliary=[];
   let mappedPoints = new Map(), mapPoseLive = false, poseDirty = false;
   let activeView = 'three-quarter', lastFanFrame = null, screenAngle = null, lidState = null;
   function render(now) {
@@ -288,7 +317,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     }
     skeletonView?.update();
     renderer.render(scene,camera);
-    if (drawingPose) onPoseDrawn(rig.readPose);
+    if (drawingPose) onPoseDrawn(rig.readPose,rig.auxTimes);
     if (roomScan?.spark.activeSplats > 0 && container.dataset.roomState === 'rendering') roomState('ready');
   }
   function invalidate() {
@@ -328,7 +357,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   function updatePose(immediate=false) {
     if (!rig) return;
     const from = rig.capture();
-    const to = rig.seatedPose(hand, activeFrame, mappedPoints);
+    const to = rig.seatedPose(hand, activeFrame, mappedPoints, auxiliary);
     const now = performance.now();
     const tracking = activeFrame || mapPoseLive;
     if (!immediate && tracking && lastPoseTime !== null) {
@@ -457,6 +486,12 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   });
   return {
     ready,
+    setAuxiliary(samples) {
+      auxiliary=samples.map(s=>({slot:s.slot,time:s.time,points:new Map(s.body.map(([i,x,y,z,score])=>{
+        const point=vec(x,y,z);point.score=score;return [i,point];
+      }))}));
+      queuePose();
+    },
     setFrame(frame) { activeFrame = frame; queuePose(); },
     setHand(side) {
       if (!['left','right'].includes(side) || side === hand) return;

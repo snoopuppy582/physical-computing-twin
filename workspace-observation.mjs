@@ -14,7 +14,24 @@ export function cameraObservation(result, {seq, timestamp, timing, width, height
     if (!Number.isFinite(confidence) || confidence < .35) continue;
     landmarks.push([index, round(p.x), round(p.y), round(Math.min(1, confidence))]);
   }
-  return {type:'camera-observation', seq, capturedAt:Math.round(performance.timeOrigin + timestamp),
+  // Express auxiliary-camera landmarks in the person's left/up/forward axes.
+  // No camera-relative positions from different devices are subtracted.
+  const world=result.worldLandmarks?.[0] ?? [];
+  const ok=new Map(landmarks.filter(([i,x,y,s])=>s>=.55 &&
+    [world[i]?.x,world[i]?.y,world[i]?.z].every(Number.isFinite)).map(r=>[r[0],r[3]]));
+  let body=[];
+  for(const [l,r] of [[11,12],[23,24]]){
+    if(!ok.has(l)||!ok.has(r))continue;
+    const a=world[l],b=world[r],dx=a.x-b.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+    if(len<.12)continue;
+    const ux=dx/len,uz=dz/len;
+    body=Array.from(ok,([i,confidence])=>{
+      const q=world[i],x=q.x-(a.x+b.x)/2,z=(a.z+b.z)/2-q.z;
+      return [i,round(x*ux+z*uz),round((a.y+b.y)/2-q.y),round(-x*uz+z*ux),confidence];
+    });
+    break;
+  }
+  return {body,type:'camera-observation', seq, capturedAt:Math.round(performance.timeOrigin + timestamp),
     readyMs:Math.round(performance.now()-timestamp), timing, width, height, sceneEpoch:epoch, camera, landmarks, engine:result.engine,
     inferenceMs:Math.round(result.inferenceMs)};
 }
