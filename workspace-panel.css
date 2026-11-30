@@ -11,11 +11,10 @@ html[data-camera-helper] #control-root, #camera-helper-root[hidden], .side-contr
 .side-control .side-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 30px; }
 .side-summary h2 { margin: 0; font-size: 18px; }
 .side-summary p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
-.side-distance-reading { display: grid; gap: 1px; }
-.side-distance-reading > span { color: #4b6458; font-size: 12px; }
-.side-distance-reading > span small { margin-left: 3px; font-size: 11px; }
-.side-distance-reading strong { color: #245a48; font: 650 23px/1.25 system-ui,sans-serif; font-variant-numeric: tabular-nums; }
-.side-distance-reading strong small { font-size: 13px; }
+.side-posture-reading { display: grid; gap: 1px; }
+.side-posture-reading > span { color: #4b6458; font-size: 12px; }
+.side-posture-reading > span small { margin-left: 3px; font-size: 11px; }
+.side-posture-reading strong { color: #245a48; font: 650 23px/1.25 system-ui,sans-serif; font-variant-numeric: tabular-nums; }
 .side-invite-actions, .side-invite-links { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .side-control button, #side-link { padding: 8px 12px; border: 1px solid #b8cbc0; border-radius: 7px; background: #fff; color: #254a3b; font: inherit; font-size: 13px; font-weight: 600; }
 #side-invite-start { color: #fff; background: #256352; border-color: #256352; }

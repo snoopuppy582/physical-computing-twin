@@ -8,7 +8,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="cooler.css?v=thermal1">
   <script>if (new URLSearchParams(location.search).get('view') === 'camera') document.documentElement.dataset.cameraHelper = 'true';</script>
-  <link rel="stylesheet" href="workspace-panel.css?v=side-camera">
+  <link rel="stylesheet" href="workspace-panel.css?v=side-posture1">
   <link rel="stylesheet" href="workspace-vision.css?v=desk-control">
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
@@ -111,7 +111,7 @@
       <section class="side-control" aria-labelledby="side-title">
         <div class="side-summary">
           <div><h2 id="side-title">측면 카메라</h2><p id="side-state" role="status">연결 전</p></div>
-          <div class="side-distance-reading"><span>눈과 화면 사이 거리 <small>측면 추정</small></span><strong><span id="side-cm">—</span> <small>cm</small></strong></div>
+          <div class="side-posture-reading"><span>측면 머리 위치 <small>어깨 기준</small></span><strong id="side-posture-value">—</strong></div>
         </div>
         <div class="side-invite-actions">
           <button id="side-invite-start" type="button">측면 카메라 연결</button>
@@ -175,6 +175,6 @@
   </div>
   <main id="camera-helper-root" hidden></main>
   <noscript>제어판을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-control-entry.mjs?v=side-camera"></script>
+  <script type="module" src="workspace-control-entry.mjs?v=side-posture1"></script>
 </body>
 </html>

@@ -1,9 +1,9 @@
-// Usage: node tests/workspace-side-camera.cjs <base-url/> <person-photo> [lean-toward-left-photo]
+// Usage: node tests/workspace-side-camera.cjs <base-url/> <profile-photo> [head-forward-photo]
 // Requires Playwright, Chromium and an internet connection to the public
 // signaling broker. CHROME_PATH may select an installed Chrome. Supply an
 // image containing a clear eye and shoulder. No physical camera is opened.
-// A second frame of the subject leaning toward the left-hand screen target
-// also checks the direction of distance change. Pixels stay in the helper.
+// The optional second frame shows the same person's head farther forward
+// relative to their shoulder, at the same camera angle. Pixels stay in the helper.
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {readFileSync} = require('node:fs');
@@ -11,7 +11,7 @@ const {chromium} = require('playwright');
 
 function installProbe(isCamera) {
   if (window !== window.top || !navigator.mediaDevices) return;
-  const probe = window.sideTest = {opens:0, blank:false, channels:[], peers:[]};
+  const probe = window.sideTest = {opens:0, blank:false, interruptData:false, channels:[], peers:[]};
   const Channel = window.BroadcastChannel;
   window.BroadcastChannel = class extends Channel {
     constructor(name) { super(name); probe.channels.push(name); }
@@ -20,6 +20,13 @@ function installProbe(isCamera) {
   window.RTCPeerConnection = class extends Peer {
     constructor(...parameters) { super(...parameters); probe.peers.push(this); }
   };
+  if (isCamera) {
+    const send = RTCDataChannel.prototype.send;
+    RTCDataChannel.prototype.send = function(data) {
+      // Simulate a silent sender only during the stale-data case.
+      if (!probe.interruptData) return send.call(this, data);
+    };
+  }
   Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', {value:async () => isCamera
     ? [{kind:'videoinput', deviceId:'fixture', label:'Fixture camera', groupId:'fixture-group'}] : []});
   Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value:async constraints => {
@@ -54,30 +61,9 @@ function installProbe(isCamera) {
 }
 
 const within = {timeout:60000, polling:120};
-async function centimeters(page, selector, min, max) {
-  const sample = await page.waitForFunction(({selector,min,max}) => {
-    const value = document.querySelector(selector)?.textContent?.match(/\d+(?:[.,]\d+)?/);
-    const cm = value ? Number(value[0].replace(',','.')) : NaN;
-    return cm >= min && cm <= max && cm;
-  }, {selector,min,max}, within);
-  return sample.jsonValue();
-}
-async function unavailable(page, selector) {
-  await page.waitForFunction(selector => {
-    const el = document.querySelector(selector);
-    return el && !/\d/.test(el.textContent);
-  }, selector, within);
-}
-async function setReference(camera, rulerLength) {
-  await camera.locator('#side-length').fill(String(rulerLength));
-  await camera.locator('#side-length').press('Tab');
-  const preview = camera.locator('#side-preview');
-  await preview.scrollIntoViewIfNeeded();
-  const box = await preview.boundingBox();
-  assert.ok(box && box.width > 100 && box.height > 70);
-  for (const [x,y] of [[.1,.7],[.4,.7],[.12,.45]]) {
-    await preview.click({position:{x:Math.round(x*box.width), y:Math.round(y*box.height)}});
-  }
+async function shows(page, selector, expected) {
+  await page.waitForFunction(({selector,expected}) =>
+    document.querySelector(selector)?.textContent.trim() === expected, {selector,expected}, within);
 }
 
 async function main() {
@@ -108,7 +94,7 @@ async function main() {
       return route.fulfill({body:photo,contentType:photo[0] === 0x89 ? 'image/png':'image/jpeg'});
     });
     const host = await main.newPage(), viewer = await main.newPage(), camera = await remote.newPage();
-    diagnostics.push([host,'#side-state,#side-help,#side-cm'], [viewer,'#side-distance-status'],
+    diagnostics.push([host,'#side-state,#side-help,#side-posture-value'], [viewer,'#side-posture-status'],
       [camera,'#side-link-state,#side-quality,#side-help,#side-value']);
     await viewer.goto(roomURL('cooler.html'), {waitUntil:'domcontentloaded'});
     await host.goto(roomURL('twin-control.html?view=workspace'), {waitUntil:'domcontentloaded'});
@@ -124,39 +110,37 @@ async function main() {
     assert.equal(await camera.evaluate(() => sideTest.opens),0);
     await camera.locator('#side-start').click();
     await camera.waitForFunction(() => [...document.querySelectorAll('video')].some(v => v.videoWidth > 0), null, within);
-    await setReference(camera,20);
-    const capture = await centimeters(camera,'#side-value',3,160);
-    const first = await centimeters(host,'#side-cm',capture-1.5,capture+1.5);
-    await centimeters(viewer,'#side-distance-status',first-1.5,first+1.5);
+    const hostResult = '#side-posture-value', viewerResult = '#side-posture-status';
+    const baseline = '기준과 비슷', forward = '앞으로 이동', missing = '—';
+    const showBoth = state => Promise.all([shows(host,hostResult,state), shows(viewer,viewerResult,state)]);
+    const showAll = state => Promise.all([shows(camera,'#side-value',state), showBoth(state)]);
+    await showAll(baseline);
+    assert.equal(await camera.locator('input,#side-scale-reset,#side-screen-reset,button#side-preview').count(),0);
+    assert.doesNotMatch(await camera.locator('#camera-helper-root').innerText(), /눈금|줄자|\bcm\b|측정점/);
     assert.ok(await camera.evaluate(() => sideTest.peers.some(p => p.connectionState === 'connected')));
     assert.ok(await camera.evaluate(() => sideTest.peers.every(p => p.getSenders().every(s => !s.track))));
     assert.ok(await camera.evaluate(() => sideTest.channels.every(c => !c.startsWith('physical-computing-twin.workspace.'))));
-    results.firstCm = first;
+    results.baselineWithoutCalibrationClicks = true;
     if (leaning) {
       await camera.evaluate(() => sideTest.changePhoto('lean'));
-      results.leanCm = await centimeters(viewer,'#side-distance-status',2,first-2);
+      await showAll(forward);
       await camera.evaluate(() => sideTest.changePhoto('photo'));
-      await centimeters(viewer,'#side-distance-status',first-1,first+1);
+      await showAll(baseline);
+      results.forwardAndReturn = true;
     }
-
-    // The same image geometry, double ruler length = double physical scale.
-    await camera.locator('#side-scale-reset').click();
-    await unavailable(host,'#side-cm');
-    await setReference(camera,40);
-    const scaled = await centimeters(host,'#side-cm',first*2-2,first*2+2);
-    await centimeters(viewer,'#side-distance-status',scaled-1.5,scaled+1.5);
-    results.doubledScaleCm = scaled;
-
     await camera.evaluate(() => { sideTest.blank = true; });
-    await unavailable(host,'#side-cm');
-    await unavailable(viewer,'#side-distance-status');
+    await showAll(missing);
     await camera.evaluate(() => { sideTest.blank = false; });
-    await centimeters(viewer,'#side-distance-status',scaled-2,scaled+2);
-    results.eyeLossAndRecovery = true;
+    await showAll(baseline);
+    results.poseLossAndRecovery = true;
+    await camera.evaluate(() => { sideTest.interruptData = true; });
+    await showBoth(missing);
+    await camera.evaluate(() => { sideTest.interruptData = false; });
+    await showAll(baseline);
+    results.staleAndRecovery = true;
 
     await camera.close();
-    await unavailable(host,'#side-cm');
-    await unavailable(viewer,'#side-distance-status');
+    await showBoth(missing);
     await host.locator('#side-invite-stop').click();
     assert.equal(await viewer.evaluate(() => sideTest.opens),0);
     assert.equal(await host.evaluate(() => sideTest.opens),0);

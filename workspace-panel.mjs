@@ -1,7 +1,7 @@
 import {createWorkspaceAudio} from './workspace-audio.mjs';
 import {roomFromURL} from './cooler-core.mjs?v=desk-room';
 import {createWorkspaceSender} from './workspace-sync.mjs';
-import {mountSideHost} from './workspace-side-host.mjs';
+import {mountSideHost} from './workspace-side-host.mjs?v=side-posture1';
 
 const $ = id => document.getElementById(id);
 const FRESH_MS = 6000;
@@ -174,8 +174,6 @@ function detachBoard() {
   generation++;
   localLid?.close();
   localLid = latestLid = null;
-  sideHost.observeLid(null);
-  sideHost.observeAngle(null);
   write('lid-state', '—');
   release('lid');
   sound?.resetAngle();
@@ -203,7 +201,6 @@ async function attachBoard(method) {
       localLid = connectLocalLid({onLid(sample) {
         if (token !== generation) return;
         latestLid = sample;
-        sideHost.observeLid(sample?.state ?? null);
         if (sample) publish('lid', sample, {ttlMs: FRESH_MS});
         else release('lid');
         write('lid-state', sample ? (sample.state === 'closed' ? '닫힘' : '열림') : '—');
@@ -220,7 +217,6 @@ async function attachBoard(method) {
         connection = state;
         if (state !== 'connected') {
           latest = null;
-          sideHost.observeAngle(null);
           sound?.resetAngle();
           if (senders.has('angle')) publish('angle', {sample: null, connection: state});
         }
@@ -236,7 +232,6 @@ async function attachBoard(method) {
       onAngle(sample) {
         if (token !== generation) return;
         latest = sample;
-        sideHost.observeAngle(freshSample());
         publish('angle', {sample, connection});
         if (pending && sample.ack === pending.id && sample.result) {
           const results = {
@@ -480,7 +475,6 @@ setInterval(() => {
   if (latest && !freshSample()) sound?.resetAngle();
   if (latestLid && Date.now() - latestLid.at > FRESH_MS) {
     latestLid = null;
-    sideHost.observeLid(null);
     write('lid-state', '—');
     release('lid');
   }

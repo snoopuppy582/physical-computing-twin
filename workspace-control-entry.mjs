@@ -2,7 +2,7 @@ import {roomFromURL} from './cooler-core.mjs';
 
 if (new URL(location.href).searchParams.get('view') !== 'camera') {
   document.getElementById('camera-helper-root').remove();
-  await Promise.all([import('./cooler-control.js?v=desk-control'), import('./workspace-panel.mjs?v=side-camera')]);
+  await Promise.all([import('./cooler-control.js?v=desk-control'), import('./workspace-panel.mjs?v=side-posture1')]);
 } else {
   document.getElementById('control-root').remove();
   document.body.className = 'desk-side-camera';
@@ -11,7 +11,7 @@ if (new URL(location.href).searchParams.get('view') !== 'camera') {
   root.hidden = false;
   const css = document.createElement('link');
   css.rel = 'stylesheet';
-  css.href = new URL('./workspace-side-camera.css', import.meta.url).href;
+  css.href = new URL('./workspace-side-camera.css?v=side-posture1', import.meta.url).href;
   document.head.append(css);
 
   let dispose = null, generation = 0;
@@ -36,7 +36,7 @@ if (new URL(location.href).searchParams.get('view') !== 'camera') {
         root.replaceChildren(title, message);
         return;
       }
-      const {mountSideCamera} = await import('./workspace-side-camera.mjs');
+      const {mountSideCamera} = await import('./workspace-side-camera.mjs?v=side-posture1');
       if (current === generation) dispose = mountSideCamera(root, {token, room: roomFromURL(location.href)});
     } catch {
       if (current === generation) root.textContent = '측면 카메라를 열지 못했습니다. 새로고침해 주세요.';
