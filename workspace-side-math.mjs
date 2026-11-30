@@ -87,7 +87,8 @@ export function createSidePostureTracker() {
     recent.push(value);
     if (recent.length>3) recent.shift();
     const delta=median(recent)-baseline;
-    const forwardLimit=posture==='forward'?.085:.14, backLimit=posture==='back'?-.085:-.14;
+    const forwardLimit = posture === 'forward' ? .085 : .14;
+    const backLimit = posture === 'back' ? -.085 : -.14;
     if (delta>forwardLimit) posture='forward';
     else if (delta<backLimit) posture='back';
     else posture='baseline';
