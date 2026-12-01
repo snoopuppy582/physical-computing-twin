@@ -89,7 +89,7 @@ export function createSkeletonView(model, parent) {
   const inverseParent = new Matrix4();
   const pose = new Object3D(), delta = new Vector3();
   function update() {
-    if (!group.visible) return;
+    if (!group.visible || !parent.visible) return;
     // Bones and the glyphs are siblings under the moving chair's person root.
     // Undo its world transform once so both follow that root exactly once.
     model.updateWorldMatrix(true, true);

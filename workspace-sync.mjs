@@ -7,6 +7,34 @@ const LEASE_MS = 8000;
 const defaultTtl = {pose: 3000, angle: 6000, thermal: 6000};
 const validGroup = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value);
 
+// A BroadcastChannel delivers each message to every *other* port, even in
+// the sending tab. All publishers in that tab only listen for replay requests.
+const publisherPorts = new Map();
+function openPublisherPort(name) {
+  let entry = publisherPorts.get(name);
+  if (!entry) {
+    const channel = new BroadcastChannel(name);
+    const subscribers = new Set();
+    channel.onmessage = event => {
+      if (event.data?.type !== 'read') return;
+      for (const port of subscribers) port.onmessage?.(event);
+    };
+    entry = {channel, subscribers};
+    publisherPorts.set(name, entry);
+  }
+  const port = {
+    onmessage: null,
+    postMessage(message) { entry.channel.postMessage(message); },
+    close() {
+      if (!entry.subscribers.delete(port) || entry.subscribers.size) return;
+      entry.channel.close();
+      publisherPorts.delete(name);
+    }
+  };
+  entry.subscribers.add(port);
+  return port;
+}
+
 function makeEndpoint(room, options, handlers) {
   if (!normalizeRoom(room)) throw new TypeError('Invalid workspace room');
   const now = options.now ?? Date.now;
@@ -63,7 +91,7 @@ export function createWorkspaceSender(room, group, options = {}) {
   const peer = globalThis.crypto.randomUUID();
   const now = options.now ?? Date.now;
   let seq = 0, snapshot = null;
-  const endpoint = makeEndpoint(room, options, {
+  const endpoint = makeEndpoint(room, {...options, openChannel:options.openChannel ?? openPublisherPort}, {
     interval: HEARTBEAT_MS,
     receive(message, post) {
       if (snapshot && message.type === 'read' && (!message.to || message.to === peer)) post(snapshot);

@@ -1,7 +1,7 @@
 import { roomFromURL, pageURL, STALE_MS } from './cooler-core.mjs?v=desk-room';
 import { connectCooler } from './cooler-mqtt.mjs';
 import { SAMPLE_URL, DEFAULT_THRESHOLD, RELEASE_MARGIN, liveTemperatures, automaticDuty, validThreshold } from './cooler-thermal.mjs';
-import { createWorkspaceSender } from './workspace-sync.mjs';
+import { createWorkspaceSender } from './workspace-sync.mjs?v=perf1';
 
 const $ = id => document.getElementById(id);
 const room = roomFromURL(location.href);

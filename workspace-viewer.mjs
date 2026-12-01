@@ -1,7 +1,7 @@
 import {pageURL, roomFromURL, workspaceURL, STALE_MS} from './cooler-core.mjs';
 import {connectCooler} from './cooler-mqtt.mjs';
 import {liveTemperatures, validThreshold} from './cooler-thermal.mjs';
-import {createWorkspaceReceiver} from './workspace-sync.mjs';
+import {createWorkspaceReceiver} from './workspace-sync.mjs?v=perf1';
 import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
 
 const $ = id => document.getElementById(id);
@@ -289,7 +289,7 @@ function tick() {
 
 async function loadScene(token) {
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=wrist-source1');
+    const {mountHuman} = await import('./workspace-human.mjs?v=perf1');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
       onPoseDrawn(readPose,auxTimes,rightWrist) {

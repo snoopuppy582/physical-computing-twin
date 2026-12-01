@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createMultiViewFusion} from '../workspace-multiview.mjs';
+import {createMultiViewFusion,createFusionRunner} from '../workspace-multiview.mjs';
 
 // The virtual fixture supplies known camera geometry, never the landmarks'
 // depths to the reconstruction under test. All inputs are image measurements.
@@ -154,4 +154,90 @@ test('right wrist carries only contributors to that joint',()=>{
   put(core,'side',side,[saw(side,16)]);
   put(core,'oblique',oblique,[saw(oblique,16)]);
   assert.deepEqual(core.snapshot(now).joints.find(j=>j.i===16).sources.sort(),['oblique','side']);
+});
+
+test('three-camera history maximizes oldest time, minimizes span, then prefers newest tied frames',()=>{
+  const core=home();
+  function capture(slot,camera,offsets) {
+    for (const offset of offsets)
+      put(core,slot,camera,[saw(camera,16)],{time:now+offset,uncertaintyMs:0});
+  }
+  capture('front',front,[-10,0]);
+  capture('side',side,[10,30,50,80]);
+  capture('oblique',oblique,[70]);
+  assert.deepEqual(core.snapshot(now+80).renderedSources,
+    {front:now,side:now+50,oblique:now+70});
+});
+
+test('repeated snapshots expire a cached ray and keep the remaining wrist contributors',()=>{
+  const core=home();
+  put(core,'front',{...front,validUntil:now+5},[saw(front,16)]);
+  put(core,'side',side,[saw(side,16)]);
+  put(core,'oblique',oblique,[saw(oblique,16)]);
+  assert.deepEqual(core.snapshot(now+5).joints[0].sources,['front','side','oblique']);
+  const next=core.snapshot(now+6);
+  assert.deepEqual(next.joints[0].sources,['side','oblique']);
+  assert.deepEqual(next.renderedSources,{side:now,oblique:now});
+  assert.equal(core.snapshot(now+551).paired,0);
+});
+
+function timedRunner(t) {
+  t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now});
+  const messages=[];
+  const runner=createFusionRunner(value=>messages.push(value));
+  runner.handle({op:'mode',mode:'home',epoch:1});
+  messages.length=0;
+  t.after(()=>runner.close());
+  function frame(slot,time=Date.now(),valid=true) {
+    const camera={front,side,oblique}[slot];
+    runner.handle({op:'frame',slot,epoch:1,
+      frame:{width:valid?W:0,height:H,landmarks:[saw(camera,16)]},
+      timing:{captureAt:time,uncertaintyMs:4,camera}});
+  }
+  return {runner,messages,frame};
+}
+
+test('runner immediately emits a complete new batch once and retains the 8 ms fallback',t=>{
+  const {frame,messages}=timedRunner(t);
+  frame('front'); frame('front'); frame('side');
+  frame('front',now+1,false);
+  t.mock.timers.tick(3);
+  assert.equal(messages.length,0);
+  frame('oblique');
+  assert.equal(messages.length,1);
+  assert.equal(messages[0].joints[0].views,3);
+  t.mock.timers.tick(10);
+  assert.equal(messages.length,1);
+  frame('front'); frame('side'); frame('oblique',now+3);
+  t.mock.timers.tick(7);
+  assert.equal(messages.length,1);
+  t.mock.timers.tick(1);
+  assert.equal(messages.length,2);
+  assert.equal(messages[1].sourceStats.oblique.capturedAt,now+3);
+});
+
+test('runner rejects malformed batch members, resets on withdrawal and mode change, and expires silent peers',t=>{
+  const {runner,frame,messages}=timedRunner(t);
+  frame('front'); frame('side'); frame('oblique',now,false);
+  assert.equal(messages.length,0);
+  t.mock.timers.tick(8);
+  assert.deepEqual(messages.at(-1).slots,['front','side']);
+  frame('front'); frame('side');
+  runner.handle({op:'frame',frame:null,slot:'side',epoch:2});
+  assert.deepEqual(messages.at(-1).slots,['front']);
+  frame('oblique');
+  assert.equal(messages.length,2);
+  runner.handle({op:'mode',mode:'away',epoch:3});
+  assert.equal(messages.at(-1).observed,0);
+  t.mock.timers.tick(10);
+  assert.equal(messages.length,3);
+  frame('front'); frame('side'); frame('oblique');
+  assert.equal(messages.at(-1).observed,3);
+  t.mock.timers.tick(1600);
+  assert.equal(messages.at(-1).observed,0);
+  frame('front');
+  runner.close();
+  const closedCount=messages.length;
+  t.mock.timers.tick(1700);
+  assert.equal(messages.length,closedCount);
 });

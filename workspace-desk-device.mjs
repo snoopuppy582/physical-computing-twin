@@ -36,6 +36,22 @@ function mesh(parent, geometry, material, x=0, y=0, z=0) {
   return part;
 }
 
+function instanceParts(parent, geometry, material, matrices) {
+  const parts = new THREE.InstancedMesh(geometry, material, matrices.length);
+  matrices.forEach((matrix, index) => parts.setMatrixAt(index, matrix));
+  // Each batch owns its geometry. Scene teardown disposes those geometries.
+  geometry.addEventListener('dispose', () => parts.dispose());
+  parent.add(parts);
+}
+
+function cornerPositions(halfWidth, height, halfDepth) {
+  const matrices = [];
+  for (const x of [-halfWidth, halfWidth]) for (const z of [-halfDepth, halfDepth]) {
+    matrices.push(new THREE.Matrix4().makeTranslation(x, height, z));
+  }
+  return matrices;
+}
+
 function makeLid(root, hinge) {
   const metal = surface(0xaeb7bd, .47, .40);
   const graphite = surface(0x192123, .66);
@@ -77,22 +93,19 @@ function makeFan(fan, rotor) {
   border.translate(0,0,-.0105); border.rotateX(-Math.PI/2);
   mesh(fan,border,housing);
   const cap = new THREE.CylinderGeometry(.0035,.0035,.0023,10);
-  for (const x of [-.051,.051]) for (const z of [-.051,.051]) {
-    mesh(fan,cap,bolt,x,.011,z);
-  }
+  instanceParts(fan, cap, bolt, cornerPositions(.051, .011, .051));
   const bracket = new THREE.BoxGeometry(.025,.004,.013);
-  for (const x of [-.064,.064]) for (const z of [-.048,.048]) {
-    mesh(fan,bracket,housing,x,.008,z);
-  }
+  instanceParts(fan, bracket, housing, cornerPositions(.064, .008, .048));
   // The stationary motor struts sit below the blade plane, on the intake side.
   const strut = new THREE.BoxGeometry(.052, .0025, .004);
+  const spokes = [];
   for (let index = 0; index < 4; index++) {
     const bearing = (index + .5) * Math.PI / 2;
     const radius = .029;
-    const spoke = mesh(fan, strut, hub,
-      radius * Math.cos(bearing), -.008, -radius * Math.sin(bearing));
-    spoke.rotation.y = bearing;
+    spokes.push(new THREE.Matrix4().makeRotationY(bearing).setPosition(
+      radius * Math.cos(bearing), -.008, -radius * Math.sin(bearing)));
   }
+  instanceParts(fan, strut, hub, spokes);
   mesh(rotor, new THREE.CylinderGeometry(.014,.014,.012,24),hub);
   const shape = new THREE.Shape();
   shape.moveTo(.009,-.004);
@@ -102,7 +115,9 @@ function makeFan(fan, rotor) {
   shape.closePath();
   const vane = new THREE.ExtrudeGeometry(shape,{depth:.002,bevelEnabled:false,curveSegments:8});
   vane.rotateX(-Math.PI/2);
-  for (let i=0; i<7; i++) mesh(rotor,vane,blade).rotation.y = i*Math.PI*2/7;
+  const blades = [];
+  for (let i=0; i<7; i++) blades.push(new THREE.Matrix4().makeRotationY(i*Math.PI*2/7));
+  instanceParts(rotor, vane, blade, blades);
 }
 
 export function createDeskDevice() {

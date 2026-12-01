@@ -2,9 +2,9 @@ import * as THREE from './vendor/three/three.module.js';
 import { GLTFLoader } from './vendor/three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from './vendor/three/addons/controls/OrbitControls.js';
 import { buildStudio } from './workspace-human-studio.mjs?v=5';
-import { createDeskDevice } from './workspace-desk-device.mjs';
+import { createDeskDevice } from './workspace-desk-device.mjs?v=perf1';
 import { armDirections } from './workspace-arm-retarget.mjs?v=wrist-source1';
-import { createSkeletonView } from './workspace-skeleton.mjs';
+import { createSkeletonView } from './workspace-skeleton.mjs?v=perf1';
 import { createMapOverlay } from './workspace-map-overlay.mjs';
 import {coherentPoints, mapPoints, mapDrivesBody} from './workspace-map-pose.mjs?v=wrist-source1';
 
@@ -13,22 +13,28 @@ const vec = (x, y, z) => new THREE.Vector3(x, y, z);
 const clamp = THREE.MathUtils.clamp;
 const sides = ['Left', 'Right'];
 const worldPosition = object => object.getWorldPosition(new THREE.Vector3());
-const worldRotation = object => object.getWorldQuaternion(new THREE.Quaternion());
-const boneDirection = (joint, child) => worldPosition(child).sub(worldPosition(joint)).normalize();
+const jointPosition = new THREE.Vector3(), jointScale = new THREE.Vector3();
+const jointRotation = new THREE.Quaternion(), parentRotation = new THREE.Quaternion();
+const segment = new THREE.Vector3(), targetDirection = new THREE.Vector3();
+const offset = new THREE.Quaternion();
 
+// Each caller has refreshed the joint and its ancestors together. Reading their
+// matrices directly avoids walking the same chain again for every quaternion.
 function rotateWorld(joint, rotation) {
-  const desired = rotation.clone().multiply(worldRotation(joint));
-  joint.quaternion.copy(worldRotation(joint.parent).invert().multiply(desired));
-  joint.updateWorldMatrix(false, false);
+  joint.matrixWorld.decompose(jointPosition, jointRotation, jointScale);
+  joint.parent.matrixWorld.decompose(jointPosition, parentRotation, jointScale);
+  joint.quaternion.copy(parentRotation.invert().multiply(rotation.multiply(jointRotation)));
 }
 
 function aim(joint, child, direction) {
-  const offset = new THREE.Quaternion().setFromUnitVectors(boneDirection(joint, child), direction.clone().normalize());
-  rotateWorld(joint, offset);
+  child.updateWorldMatrix(true, false);
+  segment.setFromMatrixPosition(child.matrixWorld).sub(jointPosition.setFromMatrixPosition(joint.matrixWorld)).normalize();
+  rotateWorld(joint, offset.setFromUnitVectors(segment, targetDirection.copy(direction).normalize()));
 }
 
 function axisRotation(joint, axis, radians) {
-  rotateWorld(joint, new THREE.Quaternion().setFromAxisAngle(axis, radians));
+  joint.updateWorldMatrix(true, false);
+  rotateWorld(joint, offset.setFromAxisAngle(axis, radians));
 }
 
 // A second direction preserves the roll of the palm when the elbow bends.
@@ -44,9 +50,12 @@ function basis(forward, across) {
 
 function orientHand(bones, side, direction) {
   const hand = bones[side + 'Hand'];
-  const knuckle = bones[side + 'HandMiddle1'];
-  const cross = worldPosition(bones[side + 'HandIndex1']).sub(worldPosition(bones[side + 'HandPinky1']));
-  const current = basis(boneDirection(hand, knuckle), cross);
+  hand.updateWorldMatrix(true, false);
+  // The three knuckles are direct children of this hand on the shipped rig.
+  const knuckle = finger => bones[side + 'Hand' + finger + '1'].position.clone().applyMatrix4(hand.matrixWorld);
+  const cross = knuckle('Index').sub(knuckle('Pinky'));
+  const forward = knuckle('Middle').sub(jointPosition.setFromMatrixPosition(hand.matrixWorld)).normalize();
+  const current = basis(forward, cross);
   const target = basis(direction, vec(side === 'Left' ? -1 : 1, 0, 0));
   if (current && target) rotateWorld(hand, target.multiply(current.invert()));
 }
@@ -76,7 +85,6 @@ function buildRig(model) {
   });
   const joints = Object.values(bones);
   const restore = rotations => joints.forEach((j, i) => j.quaternion.copy(rotations[i]));
-  const capture = () => joints.map(j => j.quaternion.clone());
   const pelvis = worldPosition(bones.Hips);
   model.position.sub(pelvis).add(vec(0, .563, -.015));
   model.updateWorldMatrix(true, true);
@@ -90,7 +98,7 @@ function buildRig(model) {
     const elbow = worldPosition(bones[side+'ForeArm']);
     return [worldPosition(bones[side+'Arm']).distanceTo(elbow), worldPosition(bones[side+'Hand']).distanceTo(elbow)];
   });
-  const seatedRest = capture();
+  const seatedRest = joints.map(j => j.quaternion.clone());
   const baseHeight=model.position.y;
   const floor=()=>Math.min(worldPosition(bones.LeftFoot).y,worldPosition(bones.RightFoot).y);
   const seatedFloor=floor();
@@ -205,7 +213,6 @@ function buildRig(model) {
       aim(bones[side+'ForeArm'], bones[side+'Hand'], forearm || vec(sign*(mousing ? .15 : -.36),.12,.98));
       orientHand(bones, side, palm || forearm || vec(sign*(mousing ? -.02 : -.16),-.10,1));
     }
-    return capture();
   }
   function readPose(){
     const head=worldPosition(bones.Head), hip=worldPosition(bones.Hips);
@@ -213,7 +220,7 @@ function buildRig(model) {
       left:worldPosition(bones.LeftHand).y-worldPosition(bones.LeftArm).y,
       headHeight:head.y-hip.y, headForward:head.z-hip.z};
   }
-  return { get rightWrist(){return rightWrist;}, auxTimes, joints, seatedPose, capture, readPose, get standing(){return standing;} };
+  return { get rightWrist(){return rightWrist;}, auxTimes, joints, seatedPose, readPose, get standing(){return standing;} };
 }
 
 const viewOffsets = {
@@ -308,6 +315,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   controls.maxPolarAngle = Math.PI*.5;
   controls.minPolarAngle = Math.PI*.10;
   let disposed = false, raf = 0, rig = null, lastPoseTime = null, activeFrame = null, hand = 'right';
+  let previousPose;
   let auxiliary=[];
   let mappedPoints = new Map(), mapPoseLive = false, poseDirty = false;
   let activeView = 'three-quarter', lastFanFrame = null, screenAngle = null, lidState = null;
@@ -322,7 +330,6 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
       lastFanFrame = now;
       invalidate();
     }
-    skeletonView?.update();
     renderer.render(scene,camera);
     if (drawingPose) onPoseDrawn(rig.readPose,rig.auxTimes,rig.rightWrist);
     if (roomScan?.spark.activeSplats > 0 && container.dataset.roomState === 'rendering') roomState('ready');
@@ -352,7 +359,9 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     else controls.target.set(0, .84, .22);
     // The camera mirror looks through the laptop lid toward the typist.
     device.hinge.visible = activeView !== 'mirror' && activeView !== 'fan';
+    const wasVisible = person.visible;
     person.visible = activeView !== 'fan';
+    if (!wasVisible && person.visible) skeletonView?.update();
     studio.setFanCutaway(activeView === 'fan');
     camera.position.set(...orientation).add(controls.target);
     camera.zoom = 1;
@@ -363,16 +372,18 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   }
   function updatePose(immediate=false) {
     if (!rig) return;
-    const from = rig.capture();
-    const to = rig.seatedPose(hand, activeFrame, mappedPoints, auxiliary);
-    const now = performance.now();
     const tracking = activeFrame || mapPoseLive;
-    if (!immediate && tracking && lastPoseTime !== null) {
+    const blend = !immediate && tracking && lastPoseTime !== null;
+    if (blend) rig.joints.forEach((joint,i) => previousPose[i].copy(joint.quaternion));
+    rig.seatedPose(hand, activeFrame, mappedPoints, auxiliary);
+    const now = performance.now();
+    if (blend) {
       // Pose and room observations that arrive together share one update.
       const weight = 1 - Math.exp(-(now-lastPoseTime)/40);
-      rig.joints.forEach((joint,i) => joint.quaternion.slerpQuaternions(from[i],to[i],weight));
+      rig.joints.forEach((joint,i) => joint.quaternion.copy(previousPose[i].slerp(joint.quaternion,weight)));
     }
     if (!rig.standing) {person.position.x=scanAnchor.position.x;person.position.z=scanAnchor.position.z;}
+    skeletonView?.update();
     container.dataset.stance=rig.standing?'standing':'seated';
     lastPoseTime = tracking ? now : null;
   }
@@ -481,9 +492,10 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     if (disposed) { disposeResources(gltf.scene); return false; }
     person.add(gltf.scene);
     rig = buildRig(gltf.scene);
+    previousPose = rig.joints.map(() => new THREE.Quaternion());
+    updatePose(true);
     skeletonView = createSkeletonView(gltf.scene, person);
     skeletonView.setMode(bodyMode);
-    updatePose(true);
     invalidate();
     report('ready');
     return true;

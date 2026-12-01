@@ -1,6 +1,6 @@
 import {packetArmStatus} from './workspace-pose-overlay.mjs';
-import {createFusionClient} from './workspace-multiview-client.mjs?v=wrist-source1';
-import {mountAuxCamera} from './workspace-side-host.mjs?v=ergonomics1';
+import {createFusionClient} from './workspace-multiview-client.mjs?v=perf1';
+import {mountAuxCamera} from './workspace-side-host.mjs?v=perf1';
 import {pageURL} from './cooler-core.mjs';
 
 const slots = ['front', 'side', 'oblique'];

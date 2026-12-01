@@ -90,6 +90,34 @@ function browser() {
   return {advance, flush, now: () => now, sender, tab, view};
 }
 
+test('publishers reuse one port per room and can close independently before a replay', t => {
+  const b = browser(), panel = b.tab();
+  const {openChannel, ...options} = panel.options;
+  let opened = 0;
+  t.mock.method(globalThis,'BroadcastChannel', function(name) {
+    opened++;
+    return openChannel(name);
+  });
+  const pose = createWorkspaceSender('port-test','pose',options);
+  const angle = createWorkspaceSender('port-test','angle',options);
+  const other = createWorkspaceSender('different-room','pose',options);
+  assert.equal(opened,2);
+  pose.publish({x:7});
+  angle.publish({degrees:45});
+  other.publish({x:100});
+  angle.close();
+  const viewer = b.view('port-test');
+  assert.deepEqual(viewer.groups.get('pose').state,{x:7});
+  assert.equal(viewer.groups.has('angle'),false);
+  pose.close();
+  other.close();
+  b.flush();
+  viewer.api.close();
+  const reopened = createWorkspaceSender('port-test','pose',options);
+  assert.equal(opened,3);
+  reopened.close();
+});
+
 test('a late viewer receives the current snapshot with its original measurement time', () => {
   const b = browser(), source = b.sender('room-a', 'angle');
   const measured = b.now(), reading = {angleDeg: 15, at: measured};

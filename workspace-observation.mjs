@@ -39,19 +39,36 @@ export function cameraObservation(result, {seq, timestamp, timing, width, height
 // captureTime is optional browser metadata for a local frame. Presentation
 // time and local read time are approximations and are identified on the wire.
 export function watchFrameTime(video) {
-  let handle, captured = null;
+  const hasCallbacks = typeof video.requestVideoFrameCallback === 'function';
+  let handle, captured = null, capturedCount = null, lastFrame;
+  function presentedCount() {
+    const quality = video.getVideoPlaybackQuality?.();
+    const count = quality?.totalVideoFrames - (quality?.droppedVideoFrames ?? 0);
+    return count > 0 ? count : null;
+  }
   function presented(now, metadata) {
     const hasCapture = Number.isFinite(metadata.captureTime) && metadata.captureTime >= 0 &&
       metadata.captureTime <= now + 2 && now - metadata.captureTime < 2000;
+    capturedCount = presentedCount();
     captured = {mediaTime:metadata.mediaTime, observed:now,
       timestamp:hasCapture ? metadata.captureTime : now, timing:hasCapture ? 'capture' : 'presentation'};
     handle = video.requestVideoFrameCallback(presented);
   }
-  if (typeof video.requestVideoFrameCallback === 'function') handle = video.requestVideoFrameCallback(presented);
+  if (hasCallbacks) handle = video.requestVideoFrameCallback(presented);
   return {
     read(now) {
       if (captured && now - captured.observed < 350 &&
           Math.abs(captured.mediaTime - video.currentTime) < .07) return captured;
+      return {timestamp:now, timing:'read'};
+    },
+    takeNewFrame(now) {
+      // Live video.currentTime can advance while the camera holds one image.
+      const count = presentedCount();
+      const frame = count ?? (hasCallbacks ? captured?.mediaTime : video.currentTime);
+      if (frame == null || frame === lastFrame) return null;
+      lastFrame = frame;
+      // Keep the original time if inference resumes after this picture froze.
+      if (captured && (count === null || count === capturedCount)) return captured;
       return {timestamp:now, timing:'read'};
     },
     close() {

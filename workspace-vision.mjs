@@ -3,7 +3,7 @@ import {mountChairCamera} from './workspace-chair-camera.mjs?v=desk-control';
 import {seatedLeanCue} from './workspace-seated-lean.mjs';
 import {drawBody,rightArmStatus,showArmStatus} from './workspace-pose-overlay.mjs';
 import {openPoseEngine} from './workspace-inference.mjs';
-import {cameraObservation, watchFrameTime} from './workspace-observation.mjs';
+import {cameraObservation, watchFrameTime} from './workspace-observation.mjs?v=perf1';
 import {createCameraMap} from './workspace-camera-map.mjs';
 import {createWristAlignmentTracker, palmMidpoint} from './workspace-ergonomic-signals.mjs';
 export {createDetector} from './workspace-inference.mjs';
@@ -384,15 +384,15 @@ export function mountVision(container, {
   }
   function loop(token) {
     if (token !== generation || !loaded) return;
-    let previousTime = -1, previousWidth = 0, previousHeight = 0, previousZoom;
+    let previousWidth = 0, previousHeight = 0, previousZoom;
     const run = async () => {
       if (token !== generation || !loaded) return;
       const started = performance.now();
       const place = getWorkspacePlace();
       roomMap.setPlace(place);
       const track = stream?.getVideoTracks()[0];
-      if (track?.readyState === 'live' && !track.muted && video.readyState >= 2 && video.currentTime !== previousTime) {
-        previousTime=video.currentTime;
+      const capture = track?.readyState === 'live' && !track.muted && video.readyState >= 2 && clock.takeNewFrame(started);
+      if (capture) {
         const w = video.videoWidth, h = video.videoHeight, zoom = track.getSettings().zoom;
         const nextAspect = w / h;
         if (w !== previousWidth || h !== previousHeight || zoom !== previousZoom) {
@@ -405,7 +405,6 @@ export function mountVision(container, {
           resetWindow();
         }
         try {
-          const capture = clock.read(started);
           roomMap.tick(video,capture.timestamp,place);
           const result = await detector.detect(video,started);
           if (token !== generation) return;

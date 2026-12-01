@@ -2,7 +2,7 @@ import {roomFromURL} from './cooler-core.mjs';
 
 if (new URL(location.href).searchParams.get('view') !== 'camera') {
   document.getElementById('camera-helper-root').remove();
-  await Promise.all([import('./cooler-control.js?v=desk-control'), import('./workspace-panel.mjs?v=wrist-source1')]);
+  await Promise.all([import('./cooler-control.js?v=perf1'), import('./workspace-panel.mjs?v=perf1')]);
   window.dispatchEvent(new Event('workspacecontrolready'));
 } else {
   document.getElementById('control-root').remove();
@@ -40,7 +40,7 @@ if (new URL(location.href).searchParams.get('view') !== 'camera') {
         root.replaceChildren(title, message);
         return;
       }
-      const {mountSideCamera} = await import('./workspace-side-camera.mjs?v=pose-overlay1');
+      const {mountSideCamera} = await import('./workspace-side-camera.mjs?v=perf1');
       if (current === generation) dispose = mountSideCamera(root, {token, room: roomFromURL(location.href), role});
     } catch {
       if (current === generation) root.textContent = '촬영 화면을 열지 못했습니다. 새로고침해 주세요.';

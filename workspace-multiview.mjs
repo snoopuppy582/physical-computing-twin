@@ -5,6 +5,7 @@ const JOINT_IDS = [0, 2, 5, 7, 8, 11, 12, 13, 14, 15,16,23,24,25,26,27,28];
 const FRESH_MS = 1500;
 const FUSION_AGE_MS = 550;
 const ALIGN_MS = 90;
+const HISTORY_SIZE = 12;
 const MIN_SCORE = .60;
 const MIN_RAY_SINE_SQUARED = Math.sin(5 * Math.PI / 180) ** 2;
 const pairs = [[0, 1], [0, 2], [1, 2]];
@@ -29,7 +30,7 @@ function cameraModel(camera) {
     validUntil:Number.isFinite(camera.validUntil) ? camera.validUntil : Infinity};
 }
 
-function makeSight(frame, point) {
+function makeSight(frame, point, slot) {
   const {camera, width, height} = frame;
   if (!camera) return null;
   const [a,b,c] = camera.rows;
@@ -38,7 +39,8 @@ function makeSight(frame, point) {
   const length = Math.hypot(...dir);
   if (!Number.isFinite(length) || length < 1e-10) return null;
   const k = (dot(dir,c) >= 0 ? 1 : -1) / length;
-  return {camera, width, height, u, v, score, dir:dir.map(d => d*k)};
+  return {camera, width, height, u, v, score, dir:dir.map(d => d*k),
+    maxError:frame.maxError, sourceTime:frame.time, slot};
 }
 
 function triangulatePair(a, b) {
@@ -85,20 +87,22 @@ function refine(sights) {
 
 function fit(sights) {
   if (sights.length < 2) return null;
-  const maxErrors = sights.map(s => Math.max(2.5, Math.min(12,.008*Math.hypot(s.width,s.height))));
   let best = null, ambiguous = false;
   for (const [i,j] of pairs) {
     if (j>=sights.length) continue;
     const p = triangulatePair(sights[i],sights[j]);
     if (!p) continue;
-    const contributors = sights.filter((s,k) => residual(p,s)<=maxErrors[k]);
-    if (!contributors.includes(sights[i]) || !contributors.includes(sights[j])) continue;
+    const pairErrors = sights.map(s => residual(p,s));
+    if (!(pairErrors[i]<=sights[i].maxError && pairErrors[j]<=sights[j].maxError)) continue;
+    const contributors = sights.filter((s,k) => pairErrors[k]<=s.maxError);
     const refined = contributors.length===2 ? p : refine(contributors);
     if (!refined) continue;
-    const errors = contributors.map(s => residual(refined,s));
-    if (errors.some((e,k) => e>maxErrors[sights.indexOf(contributors[k])])) continue;
+    const errors = contributors.length===2 ? [pairErrors[i],pairErrors[j]] : contributors.map(s => residual(refined,s));
+    if (errors.some((e,k) => e>contributors[k].maxError)) continue;
     const views = contributors.length, reprojection = Math.max(...errors);
     const mean = errors.reduce((sum,e) => sum+e,0)/views;
+    // Every three-inlier hypothesis refines the same ordered rays to the same point.
+    if (views===3) return {point:refined,views,reprojection,mean,contributors};
     // Three mutually inconsistent views can produce two different, apparently
     // valid pairs. Do not pick arbitrarily if their image residuals tie.
     const conflict = best && views===2 && best.views===2 && Math.abs(mean-best.mean)<.5 &&
@@ -126,28 +130,60 @@ function observedFrame(input, timing, camera) {
   const uncertainty = timing.uncertaintyMs;
   return {time:timing.captureAt, uncertainty:Number.isFinite(uncertainty)&&uncertainty>=0 ? uncertainty : Infinity,
     body:Array.isArray(input.body) ? input.body.slice(0,24).filter(r=>Array.isArray(r)&&r.length===5 && JOINT_IDS.includes(r[0]) && r.every(Number.isFinite) && r.slice(1,4).every(x=>Math.abs(x)<3) && r[4]>=.55 && r[4]<=1) : [],
-    camera, width:input.width, height:input.height, points,
+    camera, width:input.width, height:input.height, points, sights:new Map(),
+    maxError:Math.max(2.5,Math.min(12,.008*Math.hypot(input.width,input.height))),
     engine:['worker','main'].includes(input.engine) ? input.engine : null,
     inferenceMs:Number.isFinite(input.inferenceMs)&&input.inferenceMs>=0 ? input.inferenceMs : null};
 }
 
-// Find the most recent capture in which every pair is within the skew budget.
-// Histories are small and moving from newest to oldest allows an early exit.
-function aligned(histories, now) {
+function compatible(a,b) {
+  return Math.abs(a.time-b.time)+a.uncertainty+b.uncertainty<=ALIGN_MS;
+}
+
+// Maximize the oldest capture, then minimize the span. Newest-first traversal
+// in slot order also preserves which frames win an exact tie.
+function aligned(first, second, third) {
+  if (!first.length || !second.length || third?.length===0) return null;
   let best = null, bestTime = -Infinity, bestSpan = Infinity;
-  function choose(index, chosen, oldest) {
-    for (let k=histories[index].length-1;k>=0;k--) {
-      const f = histories[index][k];
-      if (f.time < now-FUSION_AGE_MS || Math.min(oldest,f.time)<bestTime) break;
-      if (f.uncertainty>ALIGN_MS || chosen.some(p => Math.abs(p.time-f.time)+p.uncertainty+f.uncertainty>ALIGN_MS)) continue;
-      const time = Math.min(oldest,f.time), next = [...chosen,f];
-      if (index===histories.length-1) {
-        const span=Math.max(...next.map(frame=>frame.time))-time;
-        if (time>bestTime || span<bestSpan) {best=next;bestTime=time;bestSpan=span;}
-      } else choose(index+1,next,time);
+  // Each history has at most 12 frames. Intersecting masks avoids searching
+  // the third camera's full history again for every first/second pair.
+  const masks = third && new Map();
+  function thirdMatches(frame) {
+    if (masks.has(frame)) return masks.get(frame);
+    let mask=0;
+    for (let k=0;k<third.length;k++) {
+      if (compatible(frame,third[k])) mask |= 1 << k;
+    }
+    masks.set(frame,mask);
+    return mask;
+  }
+  for (let i=first.length-1;i>=0;i--) {
+    const a=first[i];
+    if (a.time<bestTime) break;
+    const possible=third && thirdMatches(a);
+    if (third && !possible) continue;
+    for (let j=second.length-1;j>=0;j--) {
+      const b=second[j], oldest=Math.min(a.time,b.time), newest=Math.max(a.time,b.time);
+      if (oldest<bestTime) break;
+      if ((oldest===bestTime && newest-oldest>=bestSpan) || !compatible(a,b)) continue;
+      if (!third) {
+        best=[a,b]; bestTime=oldest; bestSpan=newest-oldest;
+        continue;
+      }
+      let matches=possible & thirdMatches(b);
+      while (matches) {
+        const k=31-Math.clz32(matches), c=third[k];
+        const time=Math.min(oldest,c.time), span=Math.max(newest,c.time)-time;
+        if (time<bestTime) break;
+        if (time>bestTime || span<bestSpan) {
+          best=[a,b,c]; bestTime=time; bestSpan=span;
+        }
+        // Older third frames can no longer shrink the span or raise the minimum.
+        if (c.time<=newest) break;
+        matches ^= 1 << k;
+      }
     }
   }
-  choose(0,[],Infinity);
   return best;
 }
 
@@ -177,7 +213,7 @@ export function createMultiViewFusion() {
     if (!frame.points.size || last && (last.width!==frame.width || last.height!==frame.height ||
         Boolean(last.camera)!==Boolean(frame.camera))) buffer.length=0;
     buffer.push(frame);
-    if (buffer.length>12) buffer.shift();
+    if (buffer.length>HISTORY_SIZE) buffer.shift();
     history.set(slot,buffer);
   }
   function snapshot(now=Date.now()) {
@@ -191,9 +227,10 @@ export function createMultiViewFusion() {
     const front=slots.indexOf('front');
     const complementary=front===-1 ? 0 : covered.filter(i => !latestSets[front].has(i)).length;
     const groups=[];
+    const histories=slots.map(slot=>history.get(slot).filter(f=>f.time>=now-FUSION_AGE_MS && f.uncertainty<=ALIGN_MS));
     for (const indices of [[0,1,2], ...pairs]) {
       if (indices.some(i => i>=slots.length)) continue;
-      const match=aligned(indices.map(i=>history.get(slots[i])),now);
+      const match=aligned(...indices.map(i=>histories[i]));
       if (match) groups.push({match,indices});
     }
     const renderedSources = {};
@@ -203,12 +240,14 @@ export function createMultiViewFusion() {
         if (!match.every((f,j)=>f.points.has(i) && latestSets[indices[j]].has(i))) continue;
         shared.add(i);
         if (mode!=='home') break;
-        const sights=match.filter(f=>f.camera && f.camera.validUntil>=now)
-          .map(f=>{
-            const sight=makeSight(f,f.points.get(i));
-            if (sight) { sight.sourceTime=f.time; sight.slot=slots[indices[match.indexOf(f)]]; }
-            return sight;
-          }).filter(Boolean);
+        const sights=[];
+        for (let j=0;j<match.length;j++) {
+          const f=match[j];
+          if (!f.camera || f.camera.validUntil<now) continue;
+          if (!f.sights.has(i)) f.sights.set(i,makeSight(f,f.points.get(i),slots[indices[j]]));
+          const sight=f.sights.get(i);
+          if (sight) sights.push(sight);
+        }
         if (sights.length<2) continue;
         const result=fit(sights);
         if (result) {
@@ -242,17 +281,31 @@ export function createMultiViewFusion() {
 // The idle tick also expires a silently suspended source without new inputs.
 export function createFusionRunner(emit) {
   const core=createMultiViewFusion();
-  let last='',epoch=0;
-  function flush() {
-    const value=core.snapshot();
+  const batch=new Map(), publishedTimes=new Map();
+  let last='',epoch=0,pending=null;
+  function clearBatch() {
+    clearTimeout(pending);
+    pending=null;
+    batch.clear();
+  }
+  function flush(value=core.snapshot()) {
+    clearBatch();
+    for (const slot of value.slots) publishedTimes.set(slot,value.sourceStats[slot].capturedAt);
     const serialized=JSON.stringify(value);
     if (serialized===last) return;
     last=serialized;
     emit(value,epoch);
   }
-  let pending=null;
-  function schedule() {
-    if (pending===null) pending=setTimeout(()=>{pending=null;flush();},8);
+  function schedule(slot,stamp) {
+    if (pending===null) pending=setTimeout(flush,8);
+    if (!SLOTS.includes(slot) || !Number.isFinite(stamp) || stamp<=(publishedTimes.get(slot) ?? -Infinity)) return;
+    if (!batch.has(slot)) batch.set(slot,new Set());
+    batch.get(slot).add(stamp);
+    if (batch.size!==SLOTS.length) return;
+    // update() can reject a malformed or out-of-order frame. Only release the
+    // window early when the snapshot contains the new capture from every slot.
+    const value=core.snapshot();
+    if (SLOTS.every(s=>batch.get(s).has(value.sourceStats[s]?.capturedAt))) flush(value);
   }
   const timer=setInterval(flush,100);
   return {
@@ -260,14 +313,20 @@ export function createFusionRunner(emit) {
       epoch=message.epoch;
       if (message.op==='mode') {
         core.setMode(message.mode);
+        publishedTimes.clear();
         last='';flush();
       } else if (message.op==='camera') {
         core.setCamera(message.slot,message.camera);
+        batch.delete(message.slot);
+        publishedTimes.delete(message.slot);
       } else if (message.op==='frame') {
         core.update(message.slot,message.frame,message.timing);
-        if (message.frame===null) { last='';flush(); } else schedule();
+        if (message.frame===null) {
+          publishedTimes.delete(message.slot);
+          last='';flush();
+        } else schedule(message.slot,message.timing?.captureAt);
       }
     },
-    close() { clearInterval(timer); clearTimeout(pending); }
+    close() { clearInterval(timer); clearBatch(); }
   };
 }

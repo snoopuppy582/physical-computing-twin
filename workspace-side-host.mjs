@@ -1,5 +1,5 @@
 import {workspaceURL} from './cooler-core.mjs';
-import {createWorkspaceSender} from './workspace-sync.mjs';
+import {createWorkspaceSender} from './workspace-sync.mjs?v=perf1';
 import {makeCameraClock} from './workspace-camera-clock.mjs';
 
 const FRESH_MS = 3500;

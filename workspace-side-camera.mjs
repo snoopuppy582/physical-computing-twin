@@ -2,7 +2,7 @@ import {drawBody,rightArmStatus,showArmStatus} from './workspace-pose-overlay.mj
 import {openSideLink} from './workspace-side-link.mjs?v=multiview';
 import {createSidePostureTracker, createTorsoPostureTracker} from './workspace-side-math.mjs?v=ergonomics1';
 import {openPoseEngine} from './workspace-inference.mjs';
-import {cameraObservation, watchFrameTime} from './workspace-observation.mjs';
+import {cameraObservation, watchFrameTime} from './workspace-observation.mjs?v=perf1';
 import {createCameraMap} from './workspace-camera-map.mjs';
 
 const FRAME_PERIOD = 100; // 10 Hz target on a phone; never queue frames.
@@ -59,7 +59,7 @@ export function mountSideCamera(container, {token,role='side'}) {
   let sample = {quality:'no-pose', posture:null}, frameAt = -Infinity;
   let torsoSample = {quality:'no-pose', posture:null};
   let width = 0, height = 0, zoom, seq = 0;
-  let note = '', lastVideoTime = -1;
+  let note = '';
 
   function clearTracking() {
     draw(null);tracker.reset(); torsoTracker.reset();
@@ -129,7 +129,7 @@ export function mountSideCamera(container, {token,role='side'}) {
     stream?.getTracks().forEach(track=>track.stop()); stream=null;
     video.pause(); video.srcObject=null;
     delete video.dataset.engine;
-    clearTracking(); width=height=0; zoom=undefined; lastVideoTime=-1;
+    clearTracking(); width=height=0; zoom=undefined;
     box.hidden=true; startButton.textContent='카메라 켜기'; startButton.setAttribute('aria-pressed','false');
     note=message; update();
   }
@@ -137,10 +137,10 @@ export function mountSideCamera(container, {token,role='side'}) {
     if (generation!==cameraRequest || !detector) return;
     const now=performance.now();
     const track=stream?.getVideoTracks()[0];
+    const capture = video.readyState >= 2 && frameClock.takeNewFrame(now);
     if (!track || track.readyState!=='live' || track.muted) {
-      clearTracking(); lastVideoTime=video.currentTime;
-    } else if (video.readyState>=2 && video.currentTime!==lastVideoTime) {
-      lastVideoTime=video.currentTime;
+      clearTracking();
+    } else if (capture) {
       frameSize();
       const currentZoom=track.getSettings().zoom;
       if (zoom!==undefined && currentZoom!==zoom) {
@@ -148,7 +148,7 @@ export function mountSideCamera(container, {token,role='side'}) {
       }
       zoom=currentZoom;
       try {
-        const capture = frameClock.read(now), scene = place;
+        const scene = place;
         const w = width, h = height;
         map.tick(video, capture.timestamp, scene);
         const result = await detector.detect(video,now);

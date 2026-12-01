@@ -64,6 +64,46 @@ test('frame clock reports real capture, presentation, then read-time approximati
   assert.deepEqual(watchFrameTime({}).read(10),{timestamp:10,timing:'read'});
 });
 
+test('a live media clock advancing between pictures does not repeat or refresh the same pose', () => {
+  let deliver;
+  const quality = {totalVideoFrames:4,droppedVideoFrames:1};
+  const video = {currentTime:1, getVideoPlaybackQuality:()=>quality,
+    requestVideoFrameCallback(callback){deliver=callback;return 1;}};
+  const clock = watchFrameTime(video);
+  deliver(100,{mediaTime:1,captureTime:94});
+  video.currentTime=1.3;
+  assert.equal(clock.takeNewFrame(410).timestamp,94);
+  quality.totalVideoFrames++; quality.droppedVideoFrames++;
+  assert.equal(clock.takeNewFrame(1500),null);
+  quality.totalVideoFrames++;
+  assert.deepEqual(clock.takeNewFrame(1510),{timestamp:1510,timing:'read'});
+  deliver(1520,{mediaTime:2,captureTime:1505});
+  assert.equal(clock.takeNewFrame(1540),null);
+  clock.close();
+  const restarted = watchFrameTime(video);
+  deliver(1640,{mediaTime:2,captureTime:1630});
+  assert.equal(restarted.takeNewFrame(1650).timestamp,1630);
+  restarted.close();
+});
+
+test('video callbacks identify new pictures without playback counters, with a media-time fallback on older browsers', () => {
+  let deliver;
+  const video = {currentTime:0, requestVideoFrameCallback(callback){deliver=callback;return 1;}};
+  const clock = watchFrameTime(video);
+  assert.equal(clock.takeNewFrame(1),null);
+  deliver(20,{mediaTime:.1});
+  video.currentTime=1;
+  assert.equal(clock.takeNewFrame(2000).timestamp,20);
+  assert.equal(clock.takeNewFrame(2010),null);
+  deliver(2020,{mediaTime:1});
+  assert.equal(clock.takeNewFrame(2030).timestamp,2020);
+  const legacy = {currentTime:1}, legacyClock = watchFrameTime(legacy);
+  assert.equal(legacyClock.takeNewFrame(5).timing,'read');
+  assert.equal(legacyClock.takeNewFrame(10),null);
+  legacy.currentTime=2;
+  assert.equal(legacyClock.takeNewFrame(20).timestamp,20);
+});
+
 test('room registration is home only, bounded, expires on capture time and clears on place changes', async t => {
   const workers = [];
   class StubWorker {
