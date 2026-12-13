@@ -3,109 +3,332 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f4f6f2">
-  <title>작업 공간 디지털 트윈 | 노트북 사용 환경 통합 관리 시스템</title>
-  <meta name="description" content="카메라가 관측한 자세와 노트북 화면 경사, 온도를 작업 공간의 3D 장면에서 확인합니다.">
+  <meta name="theme-color" content="#f4f6f3">
+  <title>DESK TWIN · 내 책상</title>
+  <meta name="description" content="3D 책상과 함께 보는 노트북 온도, 냉각 제어, 화면 경사와 작업 기록">
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="workspace-viewer.css?v=3">
+  <link rel="stylesheet" href="workspace-panel.css?v=pose-overlay1">
   <link rel="stylesheet" href="workspace-ergonomics.css?v=ergonomics1">
+  <link rel="stylesheet" href="workspace-vision.css?v=pose-overlay1">
+  <link rel="stylesheet" href="desk-app.css">
+  <link rel="stylesheet" href="desk-history.css?v=v10-1">
+  <link rel="stylesheet" href="desk-usb.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
 </head>
-<body class="twin-viewer">
-  <header class="app-header">
-    <div class="header-inner">
-      <a id="viewer-home" class="app-name" href="cooler.html" aria-label="노트북 사용 환경 통합 관리 시스템 트윈 홈">
-        <span class="brand-mark" aria-hidden="true">◈</span>
-        <span>노트북 사용 환경 <span class="brand-tail">통합 관리 시스템</span></span>
-      </a>
-      <a id="control-link" class="control-link" href="twin-control.html?view=workspace" target="_blank" rel="noopener">제어판 열기 <span aria-hidden="true">↗</span></a>
+<body class="desk-app">
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol viewBox="0 0 24 24" id="i-logo"><path d="m3 7 9-5 9 5-9 5z" fill="currentColor"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5" stroke-width="2.4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-fan"><circle cx="12" cy="12" r="2.3"/><path d="M10 10.7C7.8 6 9 3 13 2c4-1 6.6 3 3.8 5.4L13.5 10M14.3 11c5.3-.5 8 2.4 7 6-.9 3.4-5.3 4-6.4 1.1L13 14.2M10.7 14c-2.9 4.5-6.7 4.6-8.2 1.6-2.1-4 .7-7.5 4.2-6l3 1.8"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-lid"><path d="M3 19h18M5 16l4-13h12l-4 13zM15 13H9"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-person"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-history"><path d="M3 3v17h18M7 14l5-6 3 3 6-7M7 17v-1m5 1v-5m5 5v-2"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-cpu"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-gpu"><rect x="3" y="5" width="18" height="13" rx="2"/><circle cx="10" cy="11.5" r="3.4"/><path d="M16 10h2m-2 3h2M7 18v2h6v-2"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-sound"><path d="m4 9 4 0 5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-demo"><path d="M6 4v16l13-8z"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-live"><path d="M2 12h4l4-8 4 16 4-8h4"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-reset"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-focus"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-usb"><path d="M12 19V3m-3 3 3-3 3 3M6 11v3l6 3m6-8v3l-6 3"/><path d="M17 7h2v2h-2z"/><circle cx="6" cy="10" r="1.2"/><circle cx="12" cy="20" r="1.8"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-cube"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-plus"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-minus"><path d="M5 12h14"/></symbol>
+    <symbol viewBox="0 0 24 24" id="i-arrow"><path d="m9 5 7 7-7 7"/></symbol>
+  </svg>
+  <header class="app-bar">
+    <div class="brand"><span><svg class="glyph" aria-hidden="true"><use href="#i-logo"/></svg></span>DESK TWIN</div>
+    <h1 id="twin-title">내 방 디지털 트윈</h1>
+    <div class="mode-switch" role="group" aria-label="데이터 입력 방식">
+      <a href="cooler.html" id="live-mode"><svg class="glyph" aria-hidden="true"><use href="#i-live"/></svg>실시간</a>
+      <a href="cooler.html?mode=demo" id="demo-mode"><svg class="glyph" aria-hidden="true"><use href="#i-demo"/></svg>시뮬레이션</a>
+    </div>
+    <div class="audio-actions">
+      <button id="camera-stop" type="button" hidden>카메라 끄기</button>
+      <details id="audio-menu" class="audio-menu">
+        <summary aria-label="작업 소리 설정" title="작업 소리 설정"><svg class="glyph" aria-hidden="true"><use href="#i-sound"/></svg></summary>
+        <div class="audio-sheet">
+          <strong>작업 소리</strong>
+          <label class="audio-option"><input id="audio-stream" type="checkbox" autocomplete="off">시냇물</label>
+          <label class="audio-option"><input id="audio-cue" type="checkbox" autocomplete="off">각도 일치 확인음</label>
+          <div class="audio-level">
+            <label for="audio-volume">음량</label><output id="audio-level-value" for="audio-volume">30%</output>
+            <input id="audio-volume" type="range" min="0" max="100" value="30" autocomplete="off">
+          </div>
+          <button id="audio-mute" type="button" aria-pressed="false">전체 음소거</button>
+          <span id="sound-status">꺼짐</span><p id="audio-notice" role="status" hidden></p>
+        </div>
+      </details>
     </div>
   </header>
-  <main class="app-main">
-    <div class="page-heading">
-      <h1 id="twin-title">작업 공간 디지털 트윈</h1>
-      <div class="link-status" role="status"><span id="link-state" class="status-chip">제어판 연결 대기</span></div>
-    </div>
-    <div class="viewer-layout">
-      <section class="scene-card" aria-labelledby="scene-heading">
+  <main class="desk-layout">
+    <nav class="tools" aria-label="작업 도구">
+      <a id="cooling-tab" href="cooler.html?view=cooling" aria-controls="cooling-panel" aria-current="page"><svg class="glyph" aria-hidden="true"><use href="#i-fan"/></svg>냉각</a>
+      <a id="angle-tab" href="cooler.html?view=angle" aria-controls="angle-panel"><svg class="glyph" aria-hidden="true"><use href="#i-lid"/></svg>화면 각도</a>
+      <a id="history-tab" href="cooler.html?view=history" aria-controls="history-panel"><svg class="glyph" aria-hidden="true"><use href="#i-history"/></svg>기록</a>
+      <a id="workspace-tab" href="cooler.html?view=workspace" aria-controls="workspace-panel"><svg class="glyph" aria-hidden="true"><use href="#i-person"/></svg>자세</a>
+    </nav>
+    <section class="workbench" aria-labelledby="scene-heading">
+      <div class="stage">
+        <div id="human-model" role="img" aria-label="사람, 의자와 노트북의 3D 장면"></div>
         <div class="scene-toolbar">
-          <h2 id="scene-heading">작업 공간</h2>
-          <div class="body-switch" role="group" aria-label="인체 표시">
-            <button type="button" data-body-mode="human" aria-pressed="true">3D 인체</button>
+          <h2 id="scene-heading">내 책상</h2>
+          <div class="body-switch switch" role="group" aria-label="인체 표시">
+            <button type="button" data-body-mode="human" aria-pressed="true">인체</button>
             <button type="button" data-body-mode="skeleton" aria-pressed="false">스켈레톤</button>
           </div>
         </div>
-        <div class="scene-window">
-          <div id="human-model" class="scene-model" role="img" aria-label="사람, 의자와 노트북의 3D 장면"></div>
-          <span class="scene-message" id="room-status" role="status" hidden></span>
-          <span class="map-legend" id="map-legend" hidden>여러 시점에서 확인한 관절</span>
+        <div class="scene-messages" role="status">
+          <span id="room-status" hidden></span><span id="scene-status">3D 장면 준비 중</span>
+          <span id="map-legend" hidden>여러 시점에서 확인한 관절</span>
         </div>
-        <div class="camera-toolbar" role="group" aria-label="시점 선택">
-          <span class="toolbar-label">시점</span>
-          <button type="button" data-view="three-quarter" aria-pressed="true">책상 전체</button>
+        <div class="scene-actions">
+          <button type="button" id="stage-reset" title="시점 초기화" aria-label="시점 초기화"><svg class="glyph" aria-hidden="true"><use href="#i-reset"/></svg></button>
+          <button type="button" id="stage-expand" title="넓게 보기" aria-label="넓게 보기" aria-pressed="false"><svg class="glyph" aria-hidden="true"><use href="#i-focus"/></svg></button>
+        </div>
+        <div class="camera-toolbar switch" role="group" aria-label="시점 선택">
+          <button type="button" data-view="three-quarter" aria-pressed="true"><svg class="glyph" aria-hidden="true"><use href="#i-cube"/></svg>전체</button>
           <button type="button" data-view="laptop" aria-pressed="false">노트북</button>
           <button type="button" data-view="fan" aria-pressed="false">팬</button>
           <button type="button" data-view="front" aria-pressed="false">정면</button>
           <button type="button" data-view="side" aria-pressed="false">옆면</button>
           <button type="button" data-view="mirror" aria-pressed="false">거울</button>
         </div>
-        <div class="scene-foot">
-          <span id="scene-status" role="status">3D 인체를 불러오는 중</span>
-          <span>드래그로 회전 · 확대 및 축소</span>
+      </div>
+      <div class="readings" aria-label="현재 센서값과 가상 팬 출력">
+        <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-cpu"/></svg>CPU</span><b><span id="cpu-temp">—</span><small>°C</small></b></button>
+        <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-gpu"/></svg>GPU</span><b><span id="gpu-temp">—</span><small>°C</small></b></button>
+        <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-fan"/></svg>가상 팬</span><b><span id="fan-duty">—</span><small>%</small></b></button>
+        <button type="button" data-open="angle"><span><svg class="glyph" aria-hidden="true"><use href="#i-lid"/></svg>화면 경사</span><b><span id="angle-current">—</span><small>°</small></b></button>
+      </div>
+      <div class="scene-caption"><span>드래그로 회전 · 물체를 눌러 제어</span><span id="link-state">장면 준비 중</span></div>
+    </section>
+    <aside id="inspector" aria-label="작업 제어판">
+      <section id="cooling-panel">
+        <div class="panel-title"><h2>냉각 제어</h2><span id="sample-state" role="status">연결 대기</span></div>
+        <div class="sensor-section live-only">
+          <p id="sample-detail" class="note">MSI 온도 수집기를 실행한 뒤 연결해 주세요.</p>
+          <button id="sensor-connect" type="button" class="primary">이 노트북 온도 연결</button>
+          <details id="connection-info" class="help"><summary>온도 수집기 실행 방법</summary>
+            <p>Windows에서 프로젝트의 <code>desktop/cooler/MSI 온도 제어판.cmd</code>를 실행하세요. 실행 후 열린 DESK TWIN에서 온도를 연결하세요. 로컬 네트워크 접근을 물으면 허용하세요.</p>
+          </details>
         </div>
-        <div class="camera-summary">
-          <div><strong>카메라 <span id="viewer-camera-count">0/3</span></strong><span id="viewer-camera-slots">연결 대기</span></div>
-          <div><span id="viewer-map-status">위치 확인 대기</span><span id="viewer-coverage" hidden></span></div>
+        <div class="demo-only demo-controls">
+          <div class="row"><label for="demo-heat">시뮬레이션 온도</label><output id="demo-heat-value" for="demo-heat">62°C</output></div>
+          <input type="range" id="demo-heat" min="35" max="100" value="62">
+          <div class="demo-presets"><button data-heat="48">대기</button><button data-heat="69">개발</button><button data-heat="88">빌드</button></div>
+          <p class="note">모의 온도를 조절하면 가상 팬이 반응합니다. 실제 장치로 명령을 보내지 않습니다.</p>
+        </div>
+        <details id="desk-usb" class="live-only">
+          <summary><svg class="glyph" aria-hidden="true"><use href="#i-usb"/></svg>실물 쿨링패드 <small id="usb-label">USB 연결 전</small><svg class="glyph" aria-hidden="true"><use href="#i-arrow"/></svg></summary>
+          <div id="usb-body"></div>
+        </details>
+        <div class="fan-control">
+          <div class="row"><h3>가상 팬</h3><span id="connection"><span id="connection-label">연결 중</span></span></div>
+          <fieldset class="control-mode">
+            <legend class="sr-only">가상 팬 제어 방식</legend>
+            <label><input type="radio" name="fan-mode" value="auto"><span>온도에 따라 자동</span></label>
+            <label><input type="radio" name="fan-mode" value="manual" checked><span>수동</span></label>
+          </fieldset>
+          <div class="output-reading">
+            <div class="rotor"><svg class="glyph" aria-hidden="true"><use href="#i-fan"/></svg></div>
+            <div><small>목표 출력</small><strong><output id="target-value" for="duty-slider">0</output><em>%</em></strong></div>
+            <span id="send-state" role="status">연결 준비 중</span>
+          </div>
+          <div id="manual-controls">
+            <label class="sr-only" for="duty-slider">가상 팬 목표 출력</label>
+            <input id="duty-slider" type="range" min="0" max="100" step="1" value="0" disabled>
+            <div class="preset-row">
+              <button data-duty="0" disabled>정지</button><button data-duty="35" disabled>35%</button>
+              <button data-duty="65" disabled>65%</button><button data-duty="100" disabled>최대</button>
+            </div>
+          </div>
+          <p class="note" id="mode-note"></p>
+        </div>
+        <section class="threshold">
+          <div class="row"><h3><label for="threshold-slider">냉각 강화 기준</label></h3><strong><output id="threshold-value" for="threshold-slider">75</output> °C</strong></div>
+          <input id="threshold-slider" type="range" min="40" max="95" step="1" value="75" aria-describedby="threshold-hint">
+          <div class="range-ends"><span>40 °C</span><span>95 °C</span></div>
+          <p id="threshold-hint" class="note"></p>
+        </section>
+        <details class="diagnostics"><summary>가상 팬 연결 정보</summary>
+          <dl><div><dt>장면 반영</dt><dd id="applied-value">—</dd></div><div><dt>왕복 지연</dt><dd id="latency-value">—</dd></div>
+            <div><dt>명령 전송</dt><dd><span id="sent-count">0</span>회</dd></div><div><dt>연결 번호</dt><dd id="room-label"></dd></div></dl>
+          <p id="viewer-state" class="note"></p><p id="fan-status"></p><small id="fan-setting" hidden></small>
+          <button type="button" id="reconnect" class="live-only">다시 연결</button>
+        </details>
+      </section>
+    <div id="workspace-panel" hidden>
+      <div class="panel-title"><h2>작업 자세</h2><span id="viewer-camera-count">0/3</span></div>
+      <div id="vision-panel" class="workspace-vision-slot" aria-label="정면 카메라"></div>
+      <div class="chair-setting">
+        <label for="chair-position">의자 수동 배치</label>
+        <input id="chair-position" type="range" min="-18" max="18" step="1" value="0" aria-valuetext="가운데">
+        <output id="chair-position-value" for="chair-position">가운데</output>
+      </div>
+      <details class="observation"><summary>관측 상태</summary>
+        <div id="viewer-ergonomics"></div>
+        <dl class="values">
+          <div><dt>카메라</dt><dd id="viewer-camera-slots">연결 대기</dd></div>
+          <div><dt>공간 정합</dt><dd><span id="viewer-map-status">위치 확인 대기</span> <span id="viewer-coverage" hidden></span></dd></div>
+          <div><dt>상체</dt><dd id="pose-status">카메라 대기</dd></div>
+          <div><dt>의자 위치</dt><dd id="chair-status">—</dd></div>
+          <div><dt>측면 머리 위치</dt><dd id="side-posture-status">—</dd></div>
+          <div><dt>정면 얼굴 크기</dt><dd id="distance-status">—</dd></div>
+          <div><dt>마우스 손 위치</dt><dd id="hand-status">—</dd></div>
+        </dl>
+      </details>
+      <section class="ergonomics-control" aria-labelledby="ergonomics-title">
+        <h2 id="ergonomics-title">부위별 자세</h2>
+        <div id="control-ergonomics"></div>
+        <details id="ergonomics-guide">
+          <summary>자세를 맞추는 방법과 관측 기준</summary>
+          <p class="guidance-intro">등받이를 맞추고 편한 자세로 잠시 앉아 주세요. 측면 카메라가 처음 안정된 자세를 허리와 목의 비교 기준으로 잡습니다.</p>
+          <div class="guidance-grid">
+            <figure>
+              <img src="assets/ergonomics/osha-lumbar-spine-curve.jpg" width="105" height="175" loading="lazy" alt="옆에서 본 척추의 자연스러운 S자 곡선">
+              <figcaption><h3>허리 · 등받이 높이</h3>
+                <p>등받이의 볼록한 부분이 허리의 오목한 곳을 받쳐 주도록 높이를 맞추세요.</p>
+                <p class="guidance-measure">측면에서 어깨와 엉덩이를 잇는 몸통선의 앞뒤 기울기 변화를 봅니다. 허리뼈의 곡선이나 등받이 압력은 영상으로 확인할 수 없습니다.</p>
+                <a href="https://www.osha.gov/etools/computer-workstations/components/chairs" target="_blank" rel="noopener noreferrer">OSHA 의자 안내 · 그림 2 ↗</a>
+              </figcaption>
+            </figure>
+            <figure>
+              <img src="assets/ergonomics/osha-neck-upright-sitting.jpg" width="150" height="200" loading="lazy" alt="머리와 목을 몸통과 나란히 세워 화면을 보는 사람의 옆모습">
+              <figcaption><h3>목 · 머리 위치</h3>
+                <p>화면을 정면에 두고, 옆에서 보았을 때 귀가 어깨 위에 오도록 머리를 편안히 세우세요.</p>
+                <p class="guidance-measure">측면에서 귀가 어깨에 비해 앞으로 나오거나 뒤로 물러났는지 처음 자세와 비교합니다.</p>
+                <a href="https://www.osha.gov/etools/computer-workstations/positions" target="_blank" rel="noopener noreferrer">OSHA 작업 자세 · 그림 2 ↗</a>
+              </figcaption>
+            </figure>
+            <figure>
+              <img src="assets/ergonomics/osha-wrist-mouse-alignment.jpg" width="250" height="129" loading="lazy" alt="마우스를 잡은 손의 손등과 손목, 아래팔을 옆에서 본 모습">
+              <figcaption><h3>손목 · 마우스 위치</h3>
+                <p>마우스를 키보드 가까이 놓고 아래팔부터 손등까지 곧게 이어지도록 두세요.</p>
+                <p class="guidance-measure">정면에서 선택한 손의 팔꿈치–손목 선과 손목–검지·새끼손가락 중점 선을 비교합니다. 손등이 가려지거나 짧게 보이면 관측을 기다립니다. 표시값은 영상에 보이는 방향입니다.</p>
+                <a href="https://www.osha.gov/etools/computer-workstations/components/pointer-mouse" target="_blank" rel="noopener noreferrer">OSHA 마우스 안내 · 그림 6 ↗</a>
+              </figcaption>
+            </figure>
+          </div>
+          <p class="guidance-credit">그림 출처는 미국 산업안전보건청(OSHA)입니다. <a href="https://www.mayoclinic.org/healthy-lifestyle/adult-health/in-depth/office-ergonomics/art-20046169" target="_blank" rel="noopener noreferrer">Mayo Clinic 사무 공간 자세 안내 ↗</a></p>
+        </details>
+      </section>
+      <section class="camera-layout-card" aria-labelledby="camera-layout-heading">
+        <h2 id="camera-layout-heading">촬영 공간</h2>
+        <fieldset class="place-options">
+          <legend class="sr-only">촬영 장소 선택</legend>
+          <label><input type="radio" name="workspace-place" value="home" checked>내 집</label>
+          <label><input type="radio" name="workspace-place" value="away">다른 장소</label>
+        </fieldset>
+      </section>
+      <details class="multi-tools"><summary>다중 카메라 설정</summary>
+      <section class="camera-layout-card">
+        <p class="camera-placement">강의실에서는 ‘다른 장소’를 선택하세요. 정면 웹캠에는 손목과 팔꿈치가, 옆에 놓은 휴대폰에는 귀부터 골반까지 보이게 맞추세요. 휴대폰으로 아래 측면 QR을 여세요. 사선 카메라는 선택 사항입니다.</p>
+        <dl class="capture-status">
+          <div><dt>관측 중인 카메라</dt><dd><span id="multiview-inputs">0/3대 관측</span></dd></div>
+          <div><dt>카메라 시각 동기화</dt><dd><span id="multiview-status">관측 대기</span></dd></div>
+          <div><dt>집 스캔 기준</dt><dd><span id="map-tracking-status">관측 대기</span></dd></div>
+        </dl>
+        <p><strong>3D 오른손목 입력</strong>　<output id="rendered-right-wrist">트윈 응답 대기</output></p>
+        <table class="camera-arm-summary"><caption>카메라별 오른팔 인식</caption>
+          <thead><tr><th>카메라</th><th>오른쪽 팔꿈치 ●</th><th>오른쪽 손목 ■</th></tr></thead><tbody><tr id="arm-status-front"><th>정면</th><td>대기</td><td>대기</td></tr><tr id="arm-status-oblique"><th>사선</th><td>대기</td><td>대기</td></tr><tr id="arm-status-side"><th>측면</th><td>대기</td><td>대기</td></tr></tbody></table>
+        <details><summary>카메라별 처리 지연</summary>
+          <button type="button" id="latency-record">24초 동작 기록</button> <output id="latency-phase" aria-live="polite"></output>
+          <div style="overflow-x:auto"><table style="width:100%;text-align:center;font-variant-numeric:tabular-nums"><thead><tr><th>카메라</th><th>촬영→검출</th><th>추론만</th><th>전달</th><th>수신→3D</th><th>전체</th></tr></thead><tbody>
+<tr id="latency-front"><th>정면</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr id="latency-oblique"><th>사선</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr id="latency-side"><th>측면</th><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>
+          </tbody></table></div><small>추론은 첫 칸에 포함됩니다. 촬영 시각이 없으면 프레임 표시·읽기부터 추정하며, 3D에 반영된 프레임만 전체 시간이 표시됩니다. 마지막 시점은 브라우저의 렌더 제출입니다.</small>
+        </details>
+      </section>
+      <div class="aux-camera-grid">
+      <section class="side-control" aria-labelledby="side-title">
+        <div class="side-summary">
+          <div><h2 id="side-title">측면 카메라</h2><p id="side-state" role="status">연결 전</p></div>
+          <div class="side-posture-reading"><span>측면 머리 위치 <small>어깨 기준</small></span><strong id="side-posture-value">—</strong></div>
+        </div>
+        <div class="side-invite-actions">
+          <button id="side-invite-start" data-invite-start type="button">측면 카메라 연결</button>
+          <button id="side-retry" type="button" hidden>다시 연결</button>
+          <button id="side-invite-stop" type="button" hidden>연결 종료</button>
+        </div>
+        <div id="side-invite" class="side-invite" hidden>
+          <img id="side-qr" alt="측면 카메라 초대 QR" width="144" height="144" hidden>
+          <div><p>옆에 고정한 기기에서 QR이나 초대 링크를 여세요.</p>
+            <div class="side-invite-links"><button id="side-copy" type="button">링크 복사</button><a id="side-link" target="_blank" rel="noopener noreferrer">촬영 링크 열기 ↗</a></div>
+            <span id="side-copy-status" role="status"></span>
+          </div>
+        </div>
+        <p id="side-help" class="side-help" role="status" hidden></p>
+      </section>
+      <section class="side-control" aria-labelledby="oblique-title">
+        <div class="side-summary">
+          <div><h2 id="oblique-title">사선 카메라</h2><p id="oblique-state" role="status">연결 전</p></div>
+          <div class="side-posture-reading"><span>사선 관측</span><strong id="oblique-posture-value">—</strong></div>
+        </div>
+        <div class="side-invite-actions">
+          <button id="oblique-invite-start" data-invite-start type="button">사선 카메라 연결</button>
+          <button id="oblique-retry" type="button" hidden>다시 연결</button>
+          <button id="oblique-invite-stop" type="button" hidden>연결 종료</button>
+        </div>
+        <div id="oblique-invite" class="side-invite" hidden>
+          <img id="oblique-qr" alt="사선 카메라 초대 QR" width="144" height="144" hidden>
+          <div><p>반대쪽 사선에 놓을 기기에서 QR이나 링크를 여세요.</p>
+            <div class="side-invite-links"><button id="oblique-copy" type="button">링크 복사</button><a id="oblique-link" target="_blank" rel="noopener noreferrer">촬영 링크 열기 ↗</a></div>
+            <span id="oblique-copy-status" role="status"></span>
+          </div>
+        </div>
+        <p id="oblique-help" class="side-help" role="status" hidden></p>
+      </section>
+      </div>
+      </details>
+    </div>
+    <div id="angle-panel" hidden>
+      <section class="angle-card" aria-labelledby="angle-title">
+        <div class="angle-summary">
+          <div class="angle-header">
+            <h2 id="angle-title">화면 기울기</h2>
+            <span class="angle-badge" id="angle-link-state" role="status">IMU 연결 대기</span>
+          </div>
+          <div class="angle-readout"><span>현재 기울기</span><strong id="control-angle-current">—</strong><small>°</small></div>
+          <dl class="angle-details">
+            <div class="live-only"><dt>Windows 덮개</dt><dd id="lid-state">—</dd></div>
+            <div><dt>저장한 각도</dt><dd id="control-angle-reference">—</dd></div>
+            <div><dt>보드 LED</dt><dd id="control-angle-led">—</dd></div>
+          </dl>
+        </div>
+        <div class="angle-side">
+          <h2>기준 각도 설정</h2>
+          <p id="angle-help" role="status">화면 뒷면에 고정한 IMU를 연결하세요.</p>
+          <div id="demo-angle-box" class="demo-only">
+            <label for="demo-angle">모의 화면 경사</label>
+            <input type="range" min="-20" max="70" value="15" id="demo-angle">
+            <button type="button" id="demo-match">저장한 경사로 맞추기</button>
+          </div>
+          <div class="angle-actions">
+            <button id="angle-connect" class="angle-connect" type="button">이 노트북 연결</button>
+            <button id="angle-save" type="button" disabled>현재 각도 저장</button>
+            <button id="angle-resume" type="button" hidden>기준각 LED로 복귀</button>
+          </div>
+          <details id="angle-setup" class="angle-mount"><summary>IMU 부착과 연결 방법</summary><p>덮개 뒷면에 기판을 평평하게 고정하세요. X축은 힌지와 나란히, Y축은 화면 위쪽, Z축은 덮개 바깥쪽을 향하게 둡니다. 선은 힌지에서 띄워 두세요.</p><p>화면이 수직이면 0°이고, 위쪽을 뒤로 젖히면 값이 커집니다.</p><p>MSI에서 온도 수집기를 실행한 뒤 연결하세요. 다른 기기에서는 EMQX에 직접 접속할 수 있습니다.</p></details>
+          <details class="angle-cloud">
+            <summary>EMQX 직접 연결</summary>
+            <form id="angle-cloud-form">
+              <label>브로커 주소<input id="angle-host" type="text" spellcheck="false" required></label>
+              <label>보드 연결 번호<input id="angle-room" type="text" spellcheck="false" required></label>
+              <label>MQTT 사용자 이름<input id="angle-user" type="text" spellcheck="false" autocomplete="username" required></label>
+              <label>MQTT 비밀번호<input id="angle-password" type="password" autocomplete="current-password" required></label>
+              <button type="submit" id="angle-cloud-connect">클라우드 연결</button>
+            </form>
+          </details>
         </div>
       </section>
-      <aside class="telemetry" aria-label="현재 작업 환경">
-        <section class="telemetry-block posture-block" aria-labelledby="posture-title">
-          <h2 id="posture-title">부위별 자세</h2>
-          <div id="viewer-ergonomics"></div>
-        </section>
-        <section class="telemetry-block angle-block" aria-labelledby="angle-title">
-          <div class="section-heading">
-            <h2 id="angle-title">노트북 화면</h2>
-            <span class="lid-state" aria-label="덮개 상태">덮개 <strong id="lid-status">수신 대기</strong></span>
-          </div>
-          <div class="angle-pair">
-            <div><span class="reading-label">현재 경사</span><strong class="angle-reading"><span id="angle-current">—</span><small>°</small></strong></div>
-            <div><span class="reading-label">저장한 경사</span><strong class="angle-reading reference"><span id="angle-reference">—</span><small>°</small></strong></div>
-          </div>
-          <div class="telemetry-row"><span>보드 LED</span><strong id="angle-led">연결 대기</strong></div>
-        </section>
-        <section class="telemetry-block" aria-labelledby="thermal-title">
-          <div class="section-heading"><h2 id="thermal-title">온도와 냉각</h2><span class="hardware-label">실제 팬 미연결</span></div>
-          <div class="thermal-pair">
-            <div><span class="reading-label">CPU</span><strong><span id="cpu-temp">—</span><small> °C</small></strong></div>
-            <div><span class="reading-label">GPU</span><strong><span id="gpu-temp">—</span><small> °C</small></strong></div>
-          </div>
-          <div class="telemetry-row"><span>가상 팬 <small id="fan-setting" hidden></small></span><strong><span id="fan-duty">—</span>%</strong></div>
-          <p class="fan-signal" id="fan-status">제어판 입력 대기</p>
-        </section>
-        <details class="telemetry-block tracking-details">
-          <summary>상체·의자 추적 상세</summary>
-          <dl class="values">
-            <div><dt>상체</dt><dd id="pose-status">카메라 대기</dd></div>
-            <div><dt>의자 위치</dt><dd id="chair-status">—</dd></div>
-            <div><dt>측면 머리 위치</dt><dd id="side-posture-status">—</dd></div>
-            <div><dt>정면 얼굴 크기</dt><dd id="distance-status">—</dd></div>
-            <div><dt>마우스 손 위치</dt><dd id="hand-status">—</dd></div>
-          </dl>
-        </details>
-        <section class="telemetry-block sound-block" aria-labelledby="sound-heading">
-          <h2 id="sound-heading">작업 소리</h2><span id="sound-status">—</span>
-        </section>
-      </aside>
     </div>
-    <p class="connection-help" id="connection-help">센서를 연결하려면 같은 브라우저에서 제어판을 열어 두세요.</p>
+      <section id="history-panel" hidden><div id="desk-history"></div></section>
+    </aside>
+    <div class="sr-only" id="viewer-readings">
+      <span id="lid-status"></span><span id="angle-led"></span><span id="angle-reference"></span>
+    </div>
   </main>
-  <footer class="app-footer">
-    <span>연결 번호 <code id="room-label">—</code></span>
-    <a href="flight.html">비행기와 ESP32 실습 <span aria-hidden="true">↗</span></a>
-  </footer>
-  <noscript>디지털 트윈을 보려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="workspace-viewer.mjs?v=perf1"></script>
+  <noscript>디지털 트윈을 사용하려면 JavaScript를 켜 주세요.</noscript>
+  <script type="module" src="desk-app.mjs?v=v10-1"></script>
 </body>
 </html>

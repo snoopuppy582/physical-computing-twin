@@ -1,10 +1,13 @@
+import {integrated, simulated, localRoom, connectDemoAngle} from './desk-mode.mjs';
 import {createWorkspaceAudio} from './workspace-audio.mjs';
 import {roomFromURL} from './cooler-core.mjs?v=desk-room';
 import {createWorkspaceSender} from './workspace-sync.mjs?v=perf1';
-import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=perf1';
+import {mountCameraInputs} from './workspace-camera-inputs.mjs?v=v10-1';
 import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
 
-const $ = id => document.getElementById(id);
+const angleFields = new Set(['angle-current','angle-reference','angle-led']);
+const $ = id => document.getElementById(integrated && angleFields.has(id) ? 'control-' + id : id);
+const tools = integrated ? ['cooling','angle','history','workspace'] : ['cooling','angle','workspace'];
 const FRESH_MS = 6000;
 const displayDegrees = new Intl.NumberFormat('ko-KR', {maximumFractionDigits: 1});
 const stateLabels = {
@@ -41,7 +44,7 @@ let latestLid = null;
 let sound = null;
 
 function publish(group, value, options) {
-  if (!senders.has(group)) senders.set(group, createWorkspaceSender(room, group));
+  if (!senders.has(group)) senders.set(group, createWorkspaceSender(localRoom(room), group));
   senders.get(group).publish(value, options);
 }
 
@@ -170,7 +173,7 @@ function renderAngle() {
     sample.ledGreen ? '초록 · 기준 일치' : sample.ledOwner === 'environment' ? '초록 꺼짐' : '기준각 대기';
   write('angle-led', led);
   $('angle-led').dataset.match = String(Boolean(sample?.ledGreen));
-  write('angle-link-state', sample ? '실시간 IMU' : stateLabels[connection]);
+  write('angle-link-state', simulated ? '모의 센서' : sample ? '실시간 IMU' : stateLabels[connection]);
   $('angle-link-state').dataset.live = String(Boolean(sample));
   $('angle-connect').dataset.connected = String(Boolean(transport || inProgress || localLid));
   write('angle-connect', transport || inProgress || localLid ? '연결 해제' : '이 노트북 연결');
@@ -206,7 +209,7 @@ async function attachBoard(method) {
   inProgress = true;
   connection = 'connecting';
   renderAngle();
-  if (method === 'local') {
+  if (!simulated && method === 'local') {
     import('./workspace-lid.mjs').then(({connectLocalLid}) => {
       if (token !== generation) return;
       localLid = connectLocalLid({onLid(sample) {
@@ -220,7 +223,7 @@ async function attachBoard(method) {
     }).catch(() => {});
   }
   try {
-    angleAPI ??= await import('./workspace-angle.mjs?v=3');
+    if (!simulated) angleAPI ??= await import('./workspace-angle.mjs?v=v10-1');
     if (token !== generation) return;
     const listeners = {
       onState(state) {
@@ -246,7 +249,7 @@ async function attachBoard(method) {
         publish('angle', {sample, connection});
         if (pending && sample.ack === pending.id && sample.result) {
           const results = {
-            saved: '보드에 기준 각도를 저장했습니다.', resumed: '기준 각도 LED 제어로 돌아왔습니다.',
+            saved: simulated ? '모의 기준 각도를 저장했습니다.' : '보드에 기준 각도를 저장했습니다.', resumed: '기준 각도 LED 제어로 돌아왔습니다.',
             cleared: '보드의 기준 각도를 지웠습니다.', 'hold-still': '화면을 멈춘 뒤 다시 저장하세요.',
             'no-reference': '먼저 현재 각도를 저장하세요.', 'storage-error': '보드가 기준을 저장하지 못했습니다. 다시 시도하세요.'
           };
@@ -258,7 +261,7 @@ async function attachBoard(method) {
         renderAngle();
       }
     };
-    transport = method === 'local' ? angleAPI.connectLocalAngle(listeners) : angleAPI.connectAngle({
+    transport = simulated ? connectDemoAngle(listeners) : method === 'local' ? angleAPI.connectLocalAngle(listeners) : angleAPI.connectAngle({
       ...listeners, host: $('angle-host').value.trim(), room: $('angle-room').value.trim(),
       username: $('angle-user').value.trim(), password: $('angle-password').value
     });
@@ -350,7 +353,8 @@ function showCameraStop() {
 }
 
 function mountAngle() {
-  import('./workspace-angle.mjs?v=3').then(api => {
+  if (simulated) return;
+  import('./workspace-angle.mjs?v=v10-1').then(api => {
     angleAPI = api;
     if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
     if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;
@@ -432,14 +436,14 @@ function unmountVision() {
   $('chair-position').value = '0';
   moveChair();
   showCameraStop();
-  $('vision-panel').replaceChildren();
+  if (!simulated) $('vision-panel').replaceChildren();
 }
 
 function updateRoute() {
   const url = new URL(location.href);
   const requested = url.searchParams.get('view');
-  const next = ['workspace','angle'].includes(requested) ? requested : 'cooling';
-  for (const key of ['workspace', 'angle','cooling']) {
+  const next = tools.includes(requested) ? requested : 'cooling';
+  for (const key of tools) {
     const tab = $(key + '-tab');
     const target = new URL(url);
     if (key === 'cooling') target.searchParams.delete('view');
@@ -452,14 +456,14 @@ function updateRoute() {
   if (activeView === next) return;
   activeView = next;
   showCameraStop();
-  for (const key of ['workspace', 'angle', 'cooling']) $(key + '-panel').hidden = next !== key;
+  for (const key of tools) $(key + '-panel').hidden = next !== key;
   $('connection').hidden = next !== 'cooling';
   window.dispatchEvent(new Event('dashboardviewchange'));
-  if (next === 'workspace') { renderErgonomics(); mountWorkspace(); }
+  if (next === 'workspace') { renderErgonomics(); if (!simulated) mountWorkspace(); }
   if (next === 'angle') { renderAngle(); mountAngle(); }
 }
 
-for (const id of ['workspace-tab', 'angle-tab', 'cooling-tab']) {
+for (const id of tools.map(key => key + '-tab')) {
   $(id).addEventListener('click', event => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -487,6 +491,7 @@ window.addEventListener('pageshow', event => {
     cameraInputs.restore();
     publish('panel', {open: true}, {ttlMs: 0});
     openAudioSession();
+    if (simulated) attachBoard('demo');
     updateRoute();
   }
 });
@@ -507,3 +512,4 @@ setInterval(() => {
   if (activeView === 'workspace') renderErgonomics();
 }, 500);
 updateRoute();
+if (simulated) attachBoard('demo');

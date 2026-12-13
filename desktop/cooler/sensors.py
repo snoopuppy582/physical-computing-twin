@@ -64,8 +64,14 @@ def _gpu_temperature():
         return None, None
 
 
+def read_cpu_sample():
+    """Read the recent log row without launching a GPU process."""
+    cpu_c, cpu_at = _cpu_temperature()
+    return {'cpuC': cpu_c, 'cpuAt': cpu_at}
+
+
 def read_temperatures():
     """Return degrees Celsius and per-sensor Unix milliseconds, or a pair of nulls."""
-    cpu_c, cpu_at = _cpu_temperature()
+    cpu = read_cpu_sample()
     gpu_c, gpu_at = _gpu_temperature()
-    return {'cpuC': cpu_c, 'gpuC': gpu_c, 'cpuAt': cpu_at, 'gpuAt': gpu_at}
+    return {**cpu, 'gpuC': gpu_c, 'gpuAt': gpu_at}

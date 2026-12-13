@@ -1,0 +1,68 @@
+#desk-usb .desk-usb-panel {
+  display: grid;
+  gap: 10px;
+  padding-block: 12px 2px;
+  color: #244839;
+  font-size: 14px;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+#desk-usb .desk-usb-panel p {
+  margin: 0;
+  color: #486357;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+#desk-usb .desk-usb-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#desk-usb .desk-usb-row button {
+  min-height: 38px;
+  padding: 6px 4px;
+  border: 1px solid #a9c7b7;
+  border-radius: 8px;
+  color: #195842;
+  background: white;
+  font: inherit;
+  font-weight: 600;
+}
+
+#desk-usb .desk-usb-row button:enabled:hover { background: #edf6f0; }
+#desk-usb .desk-usb-row button:enabled:is([data-usb="enable"], [data-usb="port"]) {
+  border-color: #196048;
+  color: white;
+  background: #196048;
+}
+#desk-usb .desk-usb-row button:disabled {
+  border-color: #d5e2db;
+  color: #63756d;
+  background: #f3f6f4;
+  opacity: 1;
+}
+
+#desk-usb .desk-usb-panel label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#desk-usb .desk-usb-panel input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: #196048;
+}
+#desk-usb .desk-usb-panel [role="status"] {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #edf6f0;
+  color: #195842;
+  font-weight: 600;
+}

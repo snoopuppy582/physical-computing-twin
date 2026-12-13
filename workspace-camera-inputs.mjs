@@ -1,6 +1,6 @@
 import {packetArmStatus} from './workspace-pose-overlay.mjs';
 import {createFusionClient} from './workspace-multiview-client.mjs?v=perf1';
-import {mountAuxCamera} from './workspace-side-host.mjs?v=perf1';
+import {mountAuxCamera} from './workspace-side-host.mjs?v=desk2';
 import {pageURL} from './cooler-core.mjs';
 
 const slots = ['front', 'side', 'oblique'];
@@ -110,10 +110,12 @@ export function mountCameraInputs(room, publish, {onSidePosture} = {}) {
     for (const id of ['viewer-link','brand-link']) {
       const target = new URL(pageURL(location.href,'cooler.html',room));
       target.searchParams.set('place',mode);
-      document.getElementById(id).href = target.href;
+      const link = document.getElementById(id);
+      if (link) link.href = target.href;
     }
-    for (const tab of ['workspace','angle','cooling']) {
+    for (const tab of ['workspace','angle','cooling','history']) {
       const link = document.getElementById(tab+'-tab');
+      if (!link) continue;
       const url = new URL(link.href);
       url.hash = location.hash;
       url.searchParams.set('place',mode);

@@ -1,4 +1,4 @@
-import {pageURL, roomFromURL, workspaceURL} from './cooler-core.mjs?v=desk-places';
+import {pageURL, roomFromURL} from './cooler-core.mjs?v=desk-places';
 import {normalizeRoom as flightRoom} from './flight-core.mjs?v=1011-q2';
 import {viewerSession} from './flight-mqtt.mjs?v=1130-led';
 
@@ -6,7 +6,7 @@ const archivedAssignments = new Map([
   ['7dbea86', 'week02.html'], ['04bf2cd', 'week02.html'], ['a2a1558', 'week02.html'],
   ['fbb1317', 'week03.html'], ['9cfb0d1', 'week03.html']
 ]);
-const views = new Set(['workspace', 'angle', 'cooling']);
+const views = new Set(['workspace', 'angle', 'cooling', 'history']);
 const flightRevisions = new Set(['7837f16', '1db9b8a', 'ecbaa2c', '3080e7d', 'a83a2c2']);
 
 /** Past LMS links used the site root for several different assignments. */
@@ -20,7 +20,12 @@ export function projectEntryURL(href) {
   const room = params.get('room');
   const version = source.searchParams.get('v');
   const flightLink = flightRoom(room) || ['emqx', 'cloud'].includes(params.get('broker')) || params.get('demo') === 'led';
-  if (views.has(view)) return workspaceURL(href, roomFromURL(href), view);
+  if (views.has(view) || source.searchParams.get('mode') === 'demo') {
+    const desk = new URL(pageURL(href, 'cooler.html', roomFromURL(href)));
+    if (views.has(view)) desk.searchParams.set('view', view);
+    if (source.searchParams.get('mode') === 'demo') desk.searchParams.set('mode', 'demo');
+    return desk.href;
+  }
   if (room && !flightLink) return pageURL(href, 'cooler.html', roomFromURL(href));
   if (!flightLink && archivedAssignments.has(version)) return new URL(archivedAssignments.get(version), href).href;
   if (!flightLink && !flightRevisions.has(version) && !/^(?:1011|1130)-[\w-]+$/.test(version ?? '')) {

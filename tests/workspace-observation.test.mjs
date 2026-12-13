@@ -2,7 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {cameraObservation, watchFrameTime} from '../workspace-observation.mjs';
 import {createCameraMap} from '../workspace-camera-map.mjs';
-import {sidePostureReading} from '../workspace-side-host.mjs';
+import {cameraInvitationURL, sidePostureReading} from '../workspace-side-host.mjs';
+
+test('phone invitations use HTTPS Pages from local hosts and preserve custom deployments', () => {
+  const pages = 'https://snoopuppy582.github.io/physical-computing-twin/';
+  for (const base of ['http://127.0.0.1:47831/', 'http://localhost:8000/', 'http://[::1]:8080/', pages, 'https://school.test/class/']) {
+    for (const slot of ['side','oblique']) {
+      const href = base + 'cooler.html?place=home&view=workspace' + (slot === 'side' ? '&desktop=1' : '');
+      const url = new URL(cameraInvitationURL(href, 'qa-room', slot, 'a'.repeat(64), 'away'));
+      const expected = new URL('twin-control.html', base.startsWith('http:') ? pages : base);
+      assert.equal(url.origin + url.pathname, expected.href);
+      assert.deepEqual(Object.fromEntries(url.searchParams), {view:'camera',place:'away'});
+      assert.deepEqual(Object.fromEntries(new URLSearchParams(url.hash.slice(1))), {room:'qa-room',pair:'a'.repeat(64),slot});
+    }
+  }
+});
 
 test('side readings carry their place and capture date, with independent neck and torso coverage', () => {
   const now = 10200, place = {mode:'away',epoch:'away-2'};

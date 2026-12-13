@@ -2,14 +2,16 @@
  * Real peer + WebGL acceptance test for the three-camera desk twin.
  * node tests/workspace-multicam.cjs <base-url/> <front-photo> <side-photo> <oblique-photo>
  * Optionally append two independently rendered room views (front, side) to check live registration and loss.
+ * Append --offline for a loopback server and in-memory signaling without STUN.
  * Use unrelated-to-the-room photos that each contain one visible person.
  * Three independent storage partitions feed actual browser capture/inference.
- * Only the camera API is replaced. No camera permission or private room photo is required.
+ * No camera permission or private room photo is required.
  */
 const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const {chromium} = require('playwright');
+const prepareCameraContext = require('./workspace-camera-fixture.cjs');
 
 function installCamera(role) {
   if (window !== window.top || !navigator.mediaDevices) return;
@@ -40,6 +42,7 @@ function installCamera(role) {
     }
     return send.call(this,payload);
   };
+  Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', {value:async () => []});
   Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {value:async constraints => {
     state.opens++;
     if (!constraints.video || constraints.audio || !location.pathname.endsWith('/twin-control.html')) {
@@ -131,7 +134,8 @@ async function samplePerformance(host, roles) {
   },roles);
 }
 async function main() {
-  const [base,...photos]=process.argv.slice(2);
+  const offline = process.argv.includes('--offline');
+  const [base,...photos]=process.argv.slice(2).filter(arg=>arg!=='--offline');
   if (!base||![3,5].includes(photos.length)) throw Error('Supply 3 people images, plus optionally 2 independent map holdout views.');
   const roles=['front','side','oblique'];
   const room='multi-'+randomUUID();
@@ -142,10 +146,11 @@ async function main() {
     '--autoplay-policy=no-user-gesture-required'
   ]});
   const contexts={}, pages={}, paths={}, workers={}, errors=[];
-  const results={};
+  const results={offline};
   try {
     for (const [i,role] of roles.entries()) {
       const context=contexts[role]=await browser.newContext({viewport:i===1?{width:390,height:844}:{width:1280,height:850},isMobile:i===1});
+      await prepareCameraContext(context,base,offline);
       context.setDefaultTimeout(85000);
       const bytes=readFileSync(photos[i]);
       await context.route('**/__multicam_fixture__',route=>route.fulfill({body:bytes,contentType:bytes[0]===0x89?'image/png':'image/jpeg'}));

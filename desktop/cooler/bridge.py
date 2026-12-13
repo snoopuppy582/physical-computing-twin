@@ -1,22 +1,83 @@
 """Loopback bridge for the MSI environment dashboard."""
 
 import argparse
+import errno
 import json
 import re
+import shutil
 import threading
 import time
 import webbrowser
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-from sensors import read_temperatures
+from sensors import read_temperatures, read_cpu_sample
 from lid_sensor import read_lid
 from angle_gateway import AngleGateway, COMMAND_ID
 
 
 ADDRESS = ('127.0.0.1', 47831)
 PAGES_ORIGIN = 'https://snoopuppy582.github.io'
-PANEL_URL = PAGES_ORIGIN + '/physical-computing-twin/twin-control.html'
+PANEL_PATH = '/cooler.html?desktop=1'
+WEB_ROOT = Path(__file__).resolve().parents[2]
 LOCAL_ORIGIN = re.compile(r'http://(?:127\.0\.0\.1|localhost)(?::\d{1,5})?')
+
+# Only public dashboard dependencies, never the desktop, firmware or evidence trees.
+PUBLIC_FILE = re.compile(
+    r'/(?:cooler\.html|twin-control\.html|flight-(?:mqtt|core)\.mjs|'
+    r'(?:desk|workspace|cooler)(?:-[a-z0-9-]+)?\.(?:css|m?js)|'
+    r'vendor/(?:mqtt\.min\.js|qrcode\.js|spark/spark\.module\.js|'
+    r'three/(?:[\w-]+/)*\w+(?:\.\w+)*\.js|pose/(?:vision_bundle\.mjs|pose_landmarker_lite\.task|'
+    r'wasm/vision_wasm_(?:nosimd_)?internal\.(?:js|wasm)))|'
+    r'assets/(?:desk/(?:room-no-chair\.spz|chair\.spz|scene\.json|registration/desk-anchors\.json)|'
+    r'audio/stream\.ogg|human/human\.glb|ergonomics/osha-[a-z-]+\.(?:jpg|gif)))', re.ASCII)
+FILE_TYPES = {
+    '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+    '.mjs': 'text/javascript', '.js': 'text/javascript', '.wasm': 'application/wasm',
+    '.json': 'application/json', '.ogg': 'audio/ogg', '.glb': 'model/gltf-binary',
+    '.jpg': 'image/jpeg', '.gif': 'image/gif',
+}
+
+
+class PanelHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        host, port = self.server.server_address
+        path = self.path.partition('?')[0]
+        navigation = (path == '/cooler.html' and self.headers.get('Sec-Fetch-Mode') == 'navigate'
+                      and self.headers.get('Sec-Fetch-Dest') == 'document')
+        if (self.headers.get('Host') != f'{host}:{port}' or
+                (not navigation and (self.headers.get('Origin') not in (None, f'http://{host}:{port}') or
+                                     self.headers.get('Sec-Fetch-Site') == 'cross-site'))):
+            self.send_error(403)
+            return
+        if not PUBLIC_FILE.fullmatch(path):
+            self.send_error(404)
+            return
+        file = WEB_ROOT / path[1:]
+        try:
+            if file.resolve(strict=True) != file or not file.is_file():
+                self.send_error(404)
+                return
+            source = file.open('rb')
+        except (OSError, RuntimeError):
+            self.send_error(404)
+            return
+        with source:
+            self.send_response(200)
+            self.send_header('Content-Type', FILE_TYPES.get(file.suffix, 'application/octet-stream'))
+            self.send_header('Content-Length', str(file.stat().st_size))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy', "frame-ancestors 'none'")
+            self.end_headers()
+            try:
+                shutil.copyfileobj(source, self.wfile)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+    def log_message(self, *_args):
+        pass
 
 
 class TemperatureServer(ThreadingHTTPServer):
@@ -27,6 +88,7 @@ class TemperatureServer(ThreadingHTTPServer):
         super().__init__(ADDRESS, TemperatureHandler)
         self.sample_lock = threading.Lock()
         self.last_read = float('-inf')
+        self.last_cpu_read = float('-inf')
         self.sample = None
 
     def server_close(self):
@@ -36,13 +98,18 @@ class TemperatureServer(ThreadingHTTPServer):
     def temperatures(self):
         # Read on demand. Multiple tabs share a sample and an idle panel costs no GPU queries.
         with self.sample_lock:
-            if time.monotonic() - self.last_read >= 1.0:
+            now = time.monotonic()
+            if now - self.last_read >= 1.0:
                 self.sample = read_temperatures()
-                self.last_read = time.monotonic()
+                self.last_read = self.last_cpu_read = time.monotonic()
+            elif now - self.last_cpu_read >= 0.20:
+                # Keep source timestamps. A quicker refresh does not create new measurements.
+                self.sample = {**self.sample, **read_cpu_sample()}
+                self.last_cpu_read = time.monotonic()
             return self.sample
 
 
-class TemperatureHandler(BaseHTTPRequestHandler):
+class TemperatureHandler(PanelHandler):
     def allowed_request(self, paths, *, origin_required=False):
         origin = self.headers.get('Origin')
         if self.headers.get('Host') != f'{ADDRESS[0]}:{ADDRESS[1]}':
@@ -66,6 +133,7 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         if origin:
             self.send_header('Access-Control-Allow-Origin', origin)
         self.send_header('Vary', 'Origin')
+        self.send_header('X-Desk-Panel', PANEL_PATH)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
 
@@ -83,7 +151,10 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        if not self.allowed_request(('/temperatures', '/angle', '/lid')):
+        paths = ('/temperatures', '/angle', '/lid')
+        if self.path not in paths:
+            return super().do_GET()
+        if not self.allowed_request(paths):
             return
         if self.path == '/lid':
             data = read_lid()
@@ -128,33 +199,45 @@ class TemperatureHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass  # The browser closed a polling tab.
 
-    def log_message(self, *_args):
-        pass
+
+def running_bridge_has_panel():
+    connection = HTTPConnection(*ADDRESS, timeout=5)
+    try:
+        connection.request('GET', '/temperatures')
+        response = connection.getresponse()
+        if response.status != 200 or not {'cpuC', 'gpuC', 'cpuAt', 'gpuAt'} <= json.load(response).keys():
+            raise ValueError('Unexpected service')
+        return response.getheader('X-Desk-Panel') == PANEL_PATH
+    except (OSError, HTTPException, ValueError, AttributeError) as error:
+        raise SystemExit('온도 수집기 포트를 다른 프로그램이 사용하고 있습니다.') from error
+    finally:
+        connection.close()
+
+
+def open_panel(address):
+    url = f'http://{address[0]}:{address[1]}{PANEL_PATH}'
+    print(url, flush=True)
+    webbrowser.open(url)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--open', action='store_true', help='Open the published dashboard')
+    parser.add_argument('--open', action='store_true', help='Open the local dashboard')
     args = parser.parse_args()
     try:
         server = TemperatureServer()
     except OSError as error:
-        if getattr(error, 'winerror', None) == 10048 and args.open:
-            # Reopening the launcher should take the user back to the current dashboard.
-            from urllib.request import urlopen
-            try:
-                with urlopen(f'http://{ADDRESS[0]}:{ADDRESS[1]}/temperatures', timeout=5) as response:
-                    if not {'cpuC', 'gpuC', 'cpuAt', 'gpuAt'} <= json.load(response).keys():
-                        raise ValueError('Unexpected service')
-            except (OSError, ValueError, AttributeError):
-                raise SystemExit('온도 수집기 포트를 다른 프로그램이 사용하고 있습니다.') from error
-            webbrowser.open(PANEL_URL)
+        if not args.open or (error.errno != errno.EADDRINUSE and getattr(error, 'winerror', None) != 10048):
+            raise
+        if running_bridge_has_panel():
+            open_panel(ADDRESS)
             return
-        raise
+        # A legacy bridge still owns the sensor port. Keep this local page alive separately.
+        server = ThreadingHTTPServer((ADDRESS[0], 0), PanelHandler)
     with server:
         print('MSI 작업 환경 연결 중. 이 창에서 Ctrl+C를 누르면 종료합니다.', flush=True)
         if args.open:
-            webbrowser.open(PANEL_URL)
+            open_panel(server.server_address)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

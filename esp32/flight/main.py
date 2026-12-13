@@ -1,4 +1,4 @@
-"""ESP32-S3: publish IMU tilt and receive flight.html's RGB commands."""
+"""ESP32-S3 양방향 연동: MPU6050 자세 쿼터니언(/pose) 발행 및 웹 슬라이더 RGB 명령(/led) 수신."""
 
 import json
 import math
@@ -9,9 +9,9 @@ import time
 CONFIG_PATH = "/flight_config.json"
 CA_PATH = "/emqx-ca.der"
 DEFAULT_ROOM = "202611300001"
-PERIOD_MS = 200
-RGB_LIMIT = 32
-MAX_ROLL = 60
+PERIOD_MS = 200   # EMQX Serverless 상한(10 msg/s) 준수 및 1초 이내 반영을 위한 5Hz(0.2초) 발행 주기
+RGB_LIMIT = 32    # 내장 NeoPixel 눈부심 방지를 위해 최대 밝기를 32로 제한
+MAX_ROLL = 60     # 웹 비행기 슬라이더 좌우 롤 범위(-60° ~ +60°)
 
 
 def dot(a, b):
@@ -30,12 +30,11 @@ def unit(v):
 
 
 class Tilt:
-    """Map measured up to the aircraft's +Y. Its nose points toward -Z."""
+    """초기 정지 자세의 중력 방향을 비행기 +Y(위쪽) 기준으로 맞춰 단위 쿼터니언을 계산한다."""
 
     def __init__(self, neutral):
         self.up = unit(neutral)
-        # Project the sensor's +X (right) onto the starting horizontal plane.
-        # If +X is nearly vertical, use +Y (nose) to define the plane instead.
+        # 센서 +X축을 초기 수평면에 투영해 기준축을 잡고, 거의 수직이면 +Y축을 대신 사용한다.
         if abs(self.up[0]) < 0.9:
             self.forward = unit(cross(self.up, (1, 0, 0)))
             self.right = cross(self.forward, self.up)
@@ -46,17 +45,18 @@ class Tilt:
         self.last = (0, 0, 0, 1)
 
     def update(self, acceleration):
-        # Avoid using free fall or a sharp shove as a gravity measurement.
+        # 급격한 충격이나 자유낙하 값은 중력 방향 추정에 쓰지 않도록 걸러낸다.
         magnitude = math.sqrt(dot(acceleration, acceleration))
         if not 0.75 <= magnitude <= 1.25:
             return None
         measured = tuple(x / magnitude for x in acceleration)
+        # 가속도 노이즈 완화를 위한 지수 이동평균 필터(이전 값 0.25 + 현재 측정값 0.75)
         self.filtered = unit(tuple(0.25 * a + 0.75 * b
                                    for a, b in zip(self.filtered, measured)))
         x = dot(self.filtered, self.forward)
         z = dot(self.filtered, self.right)
         w = 1 + dot(self.filtered, self.up)
-        # At a full inversion gravity alone does not select a rotation axis.
+        # 보드가 완전히 뒤집혔을 때(180°)는 직전 회전축을 유지해 자세 튀는 현상을 막는다.
         if w < 1e-8 and abs(x) + abs(z) < 1e-5:
             axis_x, axis_z = self.last[0], self.last[2]
             if abs(axis_x) + abs(axis_z) < 1e-5:
@@ -69,13 +69,14 @@ class Tilt:
 
 def setup_imu():
     from machine import I2C, Pin
+    # 실습 배선 규격: SDA=GPIO8, SCL=GPIO9에서 MPU6050(0x68/0x69, WHO_AM_I=0x68) 확인
     bus = I2C(0, sda=Pin(8), scl=Pin(9), freq=100000)
     for address in bus.scan():
         if address in (0x68, 0x69) and bus.readfrom_mem(address, 0x75, 1)[0] == 0x68:
-            bus.writeto_mem(address, 0x6B, b"\x01")  # Wake with PLL clock.
+            bus.writeto_mem(address, 0x6B, b"\x01")  # 슬립 해제 및 PLL 클록 선택
             time.sleep_ms(100)
-            bus.writeto_mem(address, 0x1C, b"\x00")  # +/-2 g.
-            bus.writeto_mem(address, 0x1A, b"\x03")  # Accelerometer low-pass, 44 Hz.
+            bus.writeto_mem(address, 0x1C, b"\x00")  # 가속도 측정 범위 ±2g
+            bus.writeto_mem(address, 0x1A, b"\x03")  # 하드웨어 저역통과 필터(DLPF) 44Hz 적용
             return bus, address
     raise OSError("MPU6050 missing on SDA 8 / SCL 9")
 
@@ -133,7 +134,7 @@ def connect_wifi(wlan, cfg):
 
 
 def sync_clock():
-    # The RTC may already have valid time after a soft reset or USB setup.
+    # EMQX Cloud TLS(8883) 인증서 유효기간 검증을 위해 보드 RTC 시각을 NTP로 동기화한다.
     if time.gmtime()[0] < 2025:
         import ntptime
         ntptime.settime()
@@ -161,6 +162,7 @@ def parse_led_command(raw):
 
 
 def roll_to_rgb(roll):
+    # -60° 파랑(0, 0, 32) ↔ 0° 초록(0, 32, 0) ↔ +60° 빨강(32, 0, 0) 3색 선형 보간
     edge = (RGB_LIMIT * abs(roll) + MAX_ROLL // 2) // MAX_ROLL
     return (edge if roll > 0 else 0, RGB_LIMIT - edge, edge if roll < 0 else 0)
 
@@ -174,13 +176,15 @@ class FlightLED:
         self.message = None
 
     def receive(self, topic, raw):
-        # umqtt supplies the MQTT retain flag in check_msg()'s return value.
+        # set_callback에 등록한 수신 콜백: /led 토픽으로 들어온 명령 페이로드를 보관한다.
         if topic == self.topic and len(raw) <= 256:
             self.message = raw
 
     def poll(self, client):
         self.message = None
+        # 논블로킹 check_msg()로 도착한 LED 명령만 확인해 슬라이더를 멈춰도 0.2초 자세 발행은 계속된다.
         opcode = client.check_msg()
+        # 이전 세션의 retain 메시지(opcode 하위 비트 1)는 무시하고 실시간 명령만 처리한다.
         if self.message is None or opcode is None or opcode & 1:
             return
         command = parse_led_command(self.message)
@@ -189,18 +193,19 @@ class FlightLED:
         command_id, roll = command
         rgb = roll_to_rgb(roll)
         try:
+            # 내장 NeoPixel(0번 픽셀)에 변환한 RGB 값을 쓰고 실제 불빛을 갱신한다.
             self.pixel[0] = rgb
             self.pixel.write()
         except (ValueError, OSError) as error:
             print("RGB output:", error)
             return
+        # 웹 트윈이 실제 보드 반영 여부를 확인할 수 있도록 /led/status로 응답(ACK)을 돌려준다.
         ack = {"v": 1, "id": command_id, "roll": roll, "rgb": rgb, "pin": self.pin}
         client.publish(self.status_topic, json.dumps(ack).encode(), qos=0, retain=False)
 
 
 def setup_led(cfg, topic):
-    # Choose the board's documented data pin during USB setup. The generic
-    # ESP32-S3 firmware alone cannot identify which PCB revision is attached.
+    # 보드 기판 규격(수업 키트 ESP32-S3는 GPIO48)에 맞는 내장 RGB 데이터 핀으로 NeoPixel을 초기화한다.
     pin = cfg.get("rgb_pin")
     if type(pin) is not int or pin not in (21, 38, 48):
         print("RGB disabled: set rgb_pin for this board in /flight_config.json")
@@ -239,7 +244,7 @@ def run():
     base = ("khu/pcomp/flight-" + cfg["room"] + "/v2").encode()
     topic = base + b"/pose"
     led = setup_led(cfg, base + b"/led")
-    # ESP32 ports have used both the year 2000 and Unix epochs.
+    # MicroPython 포트별 기준 연도(2000년 vs 1970년 Unix epoch) 차이를 보정한다.
     epoch = 946684800 if time.gmtime(0)[0] == 2000 else 0
     seq = 0
     tilt = None
@@ -256,6 +261,7 @@ def run():
             stage = "NTP clock"
             sync_clock()
             stage = "MQTT TLS/login"
+            # 내 EMQX Cloud Serverless 브로커에 TLS 8883 포트와 보드 계정으로 연결한다.
             client = MQTTClient(client_id, cfg["mqtt_host"], port=8883,
                                 user=cfg["mqtt_username"].encode(),
                                 password=cfg["mqtt_password"].encode(),
@@ -264,6 +270,7 @@ def run():
             print("MQTT connected:", topic.decode())
             led_subscribed = False
             if led is not None:
+                # 웹에서 보내는 LED 제어 토픽(/led) 구독 및 수신 콜백 등록
                 client.set_callback(led.receive)
                 try:
                     client.subscribe(led.topic, qos=0)
@@ -280,6 +287,7 @@ def run():
                 now = time.ticks_ms()
                 remaining = time.ticks_diff(next_pose, now)
                 if remaining > 0:
+                    # 다음 자세 발행(200ms) 전까지 최대 20ms 간격으로 깨어나 LED 명령을 빠르게 반영한다.
                     time.sleep_ms(min(20, remaining) if led_subscribed else remaining)
                     continue
                 next_pose = time.ticks_add(now, PERIOD_MS)
@@ -288,6 +296,7 @@ def run():
                     payload = {"v": 2, "source": "sensor", "device": device, "seq": seq,
                                "t": time.time_ns() // 1000000 + epoch * 1000,
                                "qx": q[0], "qy": q[1], "qz": q[2], "qw": q[3]}
+                    # 비행기 페이지가 구독하는 /pose 토픽에 보드의 현재 자세 쿼터니언을 발행한다.
                     client.publish(topic, json.dumps(payload).encode(), qos=0, retain=False)
                     seq += 1
                     backoff = 1
@@ -303,7 +312,7 @@ def run():
                 try:
                     client.sock.close()
                 except OSError:
-                    pass  # The network may already have closed this connection.
+                    pass  # 이미 닫힌 소켓 예외 무시
         time.sleep(backoff)
         backoff = min(backoff * 2, 16)
 

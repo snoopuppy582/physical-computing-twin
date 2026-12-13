@@ -105,13 +105,13 @@ async function main() {
     await viewer.goto(url('cooler.html'), {waitUntil:'domcontentloaded'});
     await readyViewer(viewer);
     await textIs(viewer,'angle-current','—');
-    assert.equal(await viewer.locator('input[type="range"], input[type="password"]').count(),0);
-    mark('new observer opens with no sensor data or settings');
+    assert.equal(await viewer.locator('#inspector #threshold-slider').count(), 1);
+    assert.equal(await viewer.locator('#control-link').count(), 0);
+    mark('integrated twin starts with sensors idle and the controls available');
 
-    const open = ctx.waitForEvent('page');
-    await viewer.locator('#control-link').click();
-    const control = await open;
-    await control.waitForURL(/twin-control\.html/);
+    // A bookmarked controller may still publish to the integrated workspace.
+    const control = await ctx.newPage();
+    await control.goto(url('twin-control.html?view=workspace'), {waitUntil:'domcontentloaded'});
     assert.equal(new URL(control.url()).hash,'#room='+room);
     await control.locator('#angle-tab').click();
     await control.locator('#angle-connect').click();

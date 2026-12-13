@@ -11,6 +11,17 @@ const qualityText = {
 };
 const postureText = {baseline: '기준과 비슷', forward: '앞으로 이동', back: '뒤로 이동'};
 
+export function cameraInvitationURL(href, room, slot, token, mode) {
+  // A loopback URL in the QR would open the phone itself, even without the Windows launcher.
+  const {hostname} = new URL(href);
+  const base = ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+    ? 'https://snoopuppy582.github.io/physical-computing-twin/' : href;
+  const url = new URL(workspaceURL(base, room, 'camera'));
+  url.searchParams.set('place', mode);
+  url.hash = new URLSearchParams({room, pair:token, slot});
+  return url.href;
+}
+
 function region(quality, posture) {
   if (typeof quality !== 'string' || !Object.hasOwn(qualityText, quality) ||
       (quality === 'tracking' && (typeof posture !== 'string' || !Object.hasOwn(postureText, posture))))
@@ -154,6 +165,7 @@ export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onCo
         clock.reset();
         const probe = () => {syncPlace(); clock.ping(packet => link?.send(packet));};
         probe();
+        display('—', '촬영 기기에서 카메라를 켜고 촬영 화면을 열어 두세요.');
         clearInterval(pingTimer);
         pingTimer = setInterval(probe,2200);
       }
@@ -162,7 +174,8 @@ export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onCo
       if (lastObservation >= 0) onObservation(slot,null,null);
       lastObservation = -1;
       invite.hidden = !token;
-      clearReading(next === 'error' || next === 'disconnected' ? '두 기기를 같은 Wi-Fi에 연결한 뒤 다시 시도하세요.' : '');
+      clearReading(next === 'error' || next === 'disconnected' ?
+        '인터넷 연결을 확인하세요. 학교 Wi-Fi에서 연결이 안 되면 두 기기를 같은 핫스팟에 연결하고 다시 시도하세요.' : '');
     }
   }
   function reset(stopCapture = true) {
@@ -193,10 +206,7 @@ export function mountAuxCamera(room, slot, {getWorkspacePlace,onObservation,onCo
       const {createSideToken, openSideLink} = await import('./workspace-side-link.mjs?v=multiview');
       if (current !== generation) return;
       token = existingToken || createSideToken();
-      const url = new URL(workspaceURL(location.href, room, 'camera'));
-      url.searchParams.set('place', getWorkspacePlace().mode);
-      url.hash = new URLSearchParams({room, pair: token, slot});
-      showInvite(url.href);
+      showInvite(cameraInvitationURL(location.href, room, slot, token, getWorkspacePlace().mode));
       invite.hidden = false;
       if (slot === 'side') sender = createWorkspaceSender(room, 'side-posture');
       link = openSideLink({token, role: 'host',

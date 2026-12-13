@@ -9,9 +9,11 @@ test('home opens the twin viewer; explicit control links keep their room and sel
   assert.equal(route(''), 'cooler.html#room=moon-2026-proposal');
   assert.equal(route('?v=dc55dd0'), 'cooler.html#room=moon-2026-proposal');
   assert.equal(route('index.html#room=study-room'), 'cooler.html#room=study-room');
-  for (const view of ['workspace', 'angle', 'cooling']) {
-    assert.equal(route('?view=' + view + '&room=study-room'), 'twin-control.html?view=' + view + '#room=study-room');
+  for (const view of ['workspace', 'angle', 'cooling', 'history']) {
+    assert.equal(route('?view=' + view + '&room=study-room'), 'cooler.html?view=' + view + '#room=study-room');
   }
+  assert.equal(route('?mode=demo&view=history&place=home#room=study-room'),
+    'cooler.html?place=home&view=history&mode=demo#room=study-room');
   assert.equal(route('?v=0133f20#room=moon-2026-proposal'), 'cooler.html#room=moon-2026-proposal');
 });
 
@@ -26,7 +28,7 @@ test('old root revisions reopen the original assignment', () => {
 test('only the desk and its controls receive the selected capture location', () => {
   assert.equal(route('?place=away#room=study-room'), 'cooler.html?place=away#room=study-room');
   const control = new URL(route('?view=workspace&place=away#room=study-room'), 'https://desk.test/');
-  assert.equal(control.pathname, '/twin-control.html');
+  assert.equal(control.pathname, '/cooler.html');
   assert.equal(control.searchParams.get('place'), 'away');
   assert.equal(control.searchParams.get('view'), 'workspace');
   assert.equal(route('?place=elsewhere#room=study-room'), 'cooler.html#room=study-room');

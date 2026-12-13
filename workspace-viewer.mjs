@@ -1,4 +1,6 @@
-import {pageURL, roomFromURL, workspaceURL, STALE_MS} from './cooler-core.mjs';
+import {simulated, localRoom, connectDemoFan} from './desk-mode.mjs';
+import {mountDeskHistory} from './desk-history.mjs?v=v10-1';
+import {roomFromURL, STALE_MS} from './cooler-core.mjs';
 import {connectCooler} from './cooler-mqtt.mjs';
 import {liveTemperatures, validThreshold} from './cooler-thermal.mjs';
 import {createWorkspaceReceiver} from './workspace-sync.mjs?v=perf1';
@@ -6,6 +8,9 @@ import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
 
 const $ = id => document.getElementById(id);
 const stage = $('human-model');
+const sessionLog = mountDeskHistory($('desk-history'));
+let loggedAt = 0;
+if (!simulated) $('usb-body').addEventListener('desk-usb-status', event => sessionLog.recordUSB(event.detail));
 const updateErgonomics = mountErgonomics($('viewer-ergonomics'));
 const number = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:1});
 const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal', 'side-posture', 'location', 'multiview']);
@@ -56,14 +61,10 @@ function selectPlace(mode, updateURL) {
   const url = new URL(location.href);
   url.searchParams.set('place',mode);
   if (updateURL) history.replaceState(history.state,'',url);
-  const control = workspaceURL(url,room);
-  $('control-link').href = control;
-  for (const link of document.querySelectorAll('[data-control-link]')) link.href = control;
-  $('viewer-home').href = pageURL(url, 'cooler.html', room);
   const home = mode === 'home';
   const title = home ? '내 방 디지털 트윈' : '외부 작업 공간';
   write('twin-title',title);
-  document.title = title + ' | 노트북 사용 환경 통합 관리 시스템';
+  document.title = 'DESK TWIN · ' + title;
   write('scene-heading',home ? '내 책상' : '기준 모형');
   stage.setAttribute('aria-label',home ? '스캔한 내 책상과 의자, 사람과 노트북의 3D 장면' : '외부에서 관측한 자세와 노트북 경사를 표시하는 기준 모형');
   scanState = home ? 'loading' : 'away';
@@ -112,7 +113,7 @@ function renderMultiview(now) {
 
 function updateLink() {
   const connected = linked.size > 0;
-  write('link-state', connected ? '제어판 연결됨' : '제어판 대기');
+  write('link-state', simulated ? '시뮬레이션 · 실물 제어 꺼짐' : connected ? '3D 장면 연동 중' : '장면 연결 대기');
   $('link-state').dataset.live = String(connected);
   if ($('connection-help')) $('connection-help').hidden = connected;
 }
@@ -138,7 +139,6 @@ function renderPose(now) {
   const fromMap = stage.dataset.mapPose === 'true';
   const tracking = frame || fromMap ? 'live' : pose?.active ? 'waiting' : 'off';
   if (stage.dataset.tracking !== tracking) stage.dataset.tracking = tracking;
-  write('pose-status', fromMap ? '공간 관절 반영' : frame ? '상체 추적 중' : pose?.active ? '사람 인식 대기' : '기본 착석 자세');
   const metrics = frame ? pose.metrics : null;
   write('distance-status', Number.isFinite(metrics?.distanceRatio)
     ? (metrics.near ? '가까움 · ' : '') + '얼굴 크기 ' + Math.round(metrics.distanceRatio * 100) + '%' : '—');
@@ -154,8 +154,13 @@ function renderPose(now) {
 
 function renderPosture(now) {
   const pose = state.get('pose');
-  const {neck} = updateErgonomics({side:state.get('side-posture'), metrics:pose?.active ? pose.metrics : null,
+  const {neck, back} = updateErgonomics({side:state.get('side-posture'), metrics:pose?.active ? pose.metrics : null,
     hand:pose?.hand, mode:place, sceneEpoch}, now);
+  const profile = [neck[0], back[0]];
+  const sideTracking = profile.some(status => ['forward','back','baseline'].includes(status));
+  write('pose-status', stage.dataset.mapPose === 'true' ? '공간 관절 반영' : lastFrame ? '상체 추적 중' :
+    sideTracking ? '측면 자세 관측 중' : profile.includes('acquiring') ? '측면 기준 잡는 중' :
+    pose?.active ? '사람 인식 대기' : '기본 착석 자세');
   write('side-posture-status', ['forward','back','baseline','acquiring'].includes(neck[0]) ? neck[1] : '—');
 }
 
@@ -205,6 +210,25 @@ function renderAngle(now) {
 function renderThermal(now) {
   const thermal = state.get('thermal');
   const temperatures = liveTemperatures(thermal, now);
+  model?.setTemperatures?.({...temperatures, threshold:validThreshold(thermal?.threshold) ? thermal.threshold : null});
+  for (const key of ['cpu','gpu']) {
+    const high = validThreshold(thermal?.threshold) && temperatures[key] >= thermal.threshold;
+    $(key + '-temp').classList.toggle('is-hot', high);
+  }
+  if (now - loggedAt >= 960) {
+    loggedAt = now;
+    const angle = state.get('angle');
+    const measured = angle?.connection === 'connected' && fresh(angle.sample?.at, now, 6000)
+      && Number.isFinite(angle.sample?.angleDeg);
+    const reference = measured && Number.isFinite(angle.sample.referenceDeg);
+    sessionLog.update({now, simulated, cpu:temperatures.cpu, gpu:temperatures.gpu,
+      cpuAt:temperatures.cpu === null ? null : thermal?.cpuAt,
+      gpuAt:temperatures.gpu === null ? null : thermal?.gpuAt,
+      angleDeg:measured ? angle.sample.angleDeg : null, referenceDeg:reference ? angle.sample.referenceDeg : null,
+      angleAt:measured ? angle.sample.at : null,
+      threshold:thermal?.threshold ?? null, duty:signal === 'active' ? duty : null,
+      matched:reference ? angle.sample.matched : null});
+  }
   write('cpu-temp', value(temperatures.cpu));
   write('gpu-temp', value(temperatures.gpu));
   const setting = thermal?.mode === 'auto' && validThreshold(thermal.threshold) ? '자동 · ' + thermal.threshold + '°C부터 강풍' :
@@ -226,8 +250,11 @@ function renderFan() {
     model?.setFanDuty(duty);
     lastDuty = duty;
   }
-  write('fan-duty', value(duty));
-  const message = signal === 'active' ? (duty ? 'MQTT 출력 반영' : '정지 명령 반영') :
+  write('fan-duty', signal === 'active' ? value(duty) : '—');
+  const rotor = document.querySelector('.rotor');
+  rotor.classList.toggle('running', signal === 'active' && duty > 0);
+  rotor.style.setProperty('--turn', (120 / Math.max(duty, 1)) + 's');
+  const message = signal === 'active' ? (duty ? (simulated ? '모의 출력 반영' : 'MQTT 출력 반영') : '정지 명령 반영') :
     signal === 'stale' ? '신호 끊김 · 정지' : broker === 'connected' ? '제어 명령 대기' :
     broker === 'connecting' || broker === 'subscribing' ? 'MQTT 연결 중' : 'MQTT 연결 대기';
   write('fan-status', message);
@@ -289,7 +316,7 @@ function tick() {
 
 async function loadScene(token) {
   try {
-    const {mountHuman} = await import('./workspace-human.mjs?v=perf1');
+    const {mountHuman} = await import('./workspace-human.mjs?v=v10-1');
     if (token !== generation) return;
     model = mountHuman(stage, {place,
       onPoseDrawn(readPose,auxTimes,rightWrist) {
@@ -338,6 +365,7 @@ function start() {
   write('room-label', room);
   state.clear();
   linked.clear();
+  loggedAt = 0;
   duty = lastCommand = lastReport = 0;
   signal = 'waiting';
   ack = null;
@@ -354,7 +382,7 @@ function start() {
   renderSound();
   renderFan();
   tick();
-  receiver = createWorkspaceReceiver(room, (group, data, meta) => {
+  receiver = createWorkspaceReceiver(localRoom(room), (group, data, meta) => {
     if (token !== generation || !groups.has(group)) return;
     state.set(group, data);
     if (meta.connected) linked.add(group); else linked.delete(group);
@@ -377,7 +405,7 @@ function start() {
     else if (group === 'sound') renderSound();
   });
   try {
-    mqtt = connectCooler({room, role:'viewer',
+    mqtt = (simulated ? connectDemoFan : connectCooler)({room, role:'viewer',
       onState(status) {
         if (token !== generation) return;
         broker = status;

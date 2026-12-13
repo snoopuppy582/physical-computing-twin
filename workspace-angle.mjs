@@ -122,7 +122,7 @@ export function connectLocalAngle({onState = () => {}, onAngle = () => {}, onAct
       if (!closed) state('error');
     } finally {
       clearTimeout(timeout);
-      if (!closed) timer = setTimeout(poll, 350);
+      if (!closed) timer = setTimeout(poll, 180);
     }
   }
   state('connecting'); poll();

@@ -1,6 +1,7 @@
-// Usage: node tests/workspace-side-camera.cjs <base-url/> <profile-photo> [head-forward-photo]
-// Requires Playwright, Chromium and an internet connection to the public
-// signaling broker. CHROME_PATH may select an installed Chrome. Supply an
+// Usage: node tests/workspace-side-camera.cjs <base-url/> <profile-photo> [head-forward-photo] [--offline]
+// --offline uses a loopback server and in-memory signaling without STUN.
+// Requires Playwright and Chromium. By default, signaling uses the public
+// broker. CHROME_PATH may select an installed Chrome. Supply an
 // image containing a clear eye and shoulder. No physical camera is opened.
 // The optional second frame shows the same person's head farther forward
 // relative to their shoulder, at the same camera angle. Pixels stay in the helper.
@@ -8,6 +9,7 @@ const assert = require('node:assert/strict');
 const {randomUUID} = require('node:crypto');
 const {readFileSync} = require('node:fs');
 const {chromium} = require('playwright');
+const prepareCameraContext = require('./workspace-camera-fixture.cjs');
 
 function installProbe(isCamera) {
   if (window !== window.top || !navigator.mediaDevices) return;
@@ -67,7 +69,8 @@ async function shows(page, selector, expected) {
 }
 
 async function main() {
-  const [base, image, leaning] = process.argv.slice(2);
+  const offline = process.argv.includes('--offline');
+  const [base, image, leaning] = process.argv.slice(2).filter(arg=>arg!=='--offline');
   if (!base || !image) throw Error('Pass a base URL and an image file containing a person');
   const photos = {photo:readFileSync(image)};
   if (leaning) photos.lean = readFileSync(leaning);
@@ -76,7 +79,7 @@ async function main() {
   const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || undefined,
     args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-renderer-backgrounding',
       '--disable-background-timer-throttling','--autoplay-policy=no-user-gesture-required']});
-  const results = {};
+  const results = {offline};
   const diagnostics = [];
   try {
     // Independent storage partitions: BroadcastChannel cannot carry data from
@@ -85,6 +88,7 @@ async function main() {
     const remote = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     const errors = [];
     for (const context of [main,remote]) {
+      await prepareCameraContext(context,base,offline);
       context.setDefaultTimeout(60000);
       context.on('page', page => page.on('pageerror', e => errors.push(e.message)));
       await context.addInitScript(installProbe, context === remote);
@@ -96,12 +100,32 @@ async function main() {
     const host = await main.newPage(), viewer = await main.newPage(), camera = await remote.newPage();
     diagnostics.push([host,'#side-state,#side-help,#side-posture-value'], [viewer,'#side-posture-status'],
       [camera,'#side-link-state,#side-quality,#side-help,#side-value']);
-    await viewer.goto(roomURL('cooler.html'), {waitUntil:'domcontentloaded'});
-    await host.goto(roomURL('twin-control.html?view=workspace'), {waitUntil:'domcontentloaded'});
+    if (offline) {
+      for (const entry of [roomURL('cooler.html?desktop=1&place=away&view=workspace'),
+        'https://snoopuppy582.github.io/physical-computing-twin/cooler.html?place=away&view=workspace#room=' + room]) {
+        await host.goto(entry, {waitUntil:'domcontentloaded'});
+        await host.locator('.multi-tools > summary').click();
+        await shows(host, '#map-tracking-status', '사용 안 함');
+        await host.locator('#side-invite-start').click();
+        await host.locator('#side-qr').waitFor({state:'visible'});
+        const url = new URL(await host.locator('#side-link').getAttribute('href'));
+        assert.equal(url.origin + url.pathname, 'https://snoopuppy582.github.io/physical-computing-twin/twin-control.html');
+        assert.equal(url.searchParams.get('place'),'away');
+        assert.equal(url.searchParams.get('view'),'camera');
+        assert.equal(new URLSearchParams(url.hash.slice(1)).get('slot'),'side');
+        assert.equal(await host.evaluate(() => sideTest.opens),0);
+        await host.locator('#side-invite-stop').click();
+      }
+      results.loopbackAndPagesQR = true;
+    }
+    await viewer.goto(roomURL('cooler.html?place=away'), {waitUntil:'domcontentloaded'});
+    await host.goto(roomURL('twin-control.html?view=workspace&place=away'), {waitUntil:'domcontentloaded'});
     await host.locator('#side-invite-start').click();
     await host.locator('#side-link[href]').waitFor({state:'visible'});
     const invitation = new URL(await host.locator('#side-link').getAttribute('href'), base);
     assert.equal(invitation.searchParams.get('view'),'camera');
+    assert.equal(invitation.searchParams.get('place'),'away');
+    if (offline) assert.equal(invitation.origin, 'https://snoopuppy582.github.io');
     assert.equal(new URLSearchParams(invitation.hash.slice(1)).get('room'),room);
     assert.ok(new URLSearchParams(invitation.hash.slice(1)).get('pair'));
     await camera.goto(invitation.href,{waitUntil:'domcontentloaded'});
@@ -115,6 +139,7 @@ async function main() {
     const showBoth = state => Promise.all([shows(host,hostResult,state), shows(viewer,viewerResult,state)]);
     const showAll = state => Promise.all([shows(camera,'#side-value',state), showBoth(state)]);
     await showAll(baseline);
+    await shows(viewer,'#pose-status','측면 자세 관측 중');
     assert.equal(await camera.locator('input,#side-scale-reset,#side-screen-reset,button#side-preview').count(),0);
     assert.doesNotMatch(await camera.locator('#camera-helper-root').innerText(), /눈금|줄자|\bcm\b|측정점/);
     assert.ok(await camera.evaluate(() => sideTest.peers.some(p => p.connectionState === 'connected')));
@@ -135,8 +160,10 @@ async function main() {
     results.poseLossAndRecovery = true;
     await camera.evaluate(() => { sideTest.interruptData = true; });
     await showBoth(missing);
+    await shows(viewer,'#pose-status','기본 착석 자세');
     await camera.evaluate(() => { sideTest.interruptData = false; });
     await showAll(baseline);
+    await shows(viewer,'#pose-status','측면 자세 관측 중');
     results.staleAndRecovery = true;
 
     await camera.close();

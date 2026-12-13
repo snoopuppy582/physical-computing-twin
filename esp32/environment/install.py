@@ -10,15 +10,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "flight"))
 from setup_board import activate_file, select_port
 
-ENTRY = b"""# Workspace twin: original aircraft and extra screen angle telemetry
-try:
-    from workspace_runtime import run
-    run()
-except Exception as error:
-    print('Workspace setup failed; starting original flight:', type(error).__name__)
-    import workspace_flight
-    workspace_flight.run()
-"""
+# Keep /main.py byte-identical to the original entry even on CRLF checkouts.
+ENTRY = (HERE / "main.py").read_text(encoding="utf-8").encode("utf-8")
 SOURCE = "/workspace_flight.py"
 
 

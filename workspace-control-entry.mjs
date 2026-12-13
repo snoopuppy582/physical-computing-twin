@@ -2,7 +2,25 @@ import {roomFromURL} from './cooler-core.mjs';
 
 if (new URL(location.href).searchParams.get('view') !== 'camera') {
   document.getElementById('camera-helper-root').remove();
-  await Promise.all([import('./cooler-control.js?v=perf1'), import('./workspace-panel.mjs?v=perf1')]);
+  // Standalone controller for earlier bookmarked links. Share the instruments
+  // with the full application without mounting a second Three.js renderer.
+  const tools = document.getElementById('workspace-tools');
+  try {
+    const response = await fetch('./cooler.html');
+    if (!response.ok) throw new Error('tools');
+    const ui = new DOMParser().parseFromString(await response.text(), 'text/html');
+    for (const selector of ['#workspace-panel', '#angle-panel']) tools.append(ui.querySelector(selector));
+    tools.querySelector('.observation').remove();
+    tools.querySelector('#demo-angle-box').remove();
+    tools.querySelector('.multi-tools').open = true;
+    for (const key of ['angle-current','angle-reference','angle-led']) {
+      document.getElementById('control-' + key).id = key;
+    }
+    await Promise.all([import('./cooler-control.js?v=desk2'), import('./workspace-panel.mjs?v=desk2')]);
+  } catch (error) {
+    tools.textContent = '제어 도구를 불러오지 못했습니다. 페이지를 새로고침해 주세요.';
+    throw error;
+  }
   window.dispatchEvent(new Event('workspacecontrolready'));
 } else {
   document.getElementById('control-root').remove();
