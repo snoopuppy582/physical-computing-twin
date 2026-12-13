@@ -111,9 +111,7 @@ async function main() {
     trace('checking fan setting and angle departure / return');
     await click('.control-mode label:last-child'); await click('[data-duty="65"]');
     await wait('#fan-duty','65');
-    // The inclination test needs consecutive readings. Stop continuous rotor
-    // rendering on software WebGL while exercising the angle controls.
-    await click('[data-duty="0"]'); await wait('#fan-duty','0');
+    // Keep the virtual fan on while tracking the lid and checking the log.
     await click('#angle-tab'); await range('#demo-angle',36);
     await page.waitForFunction(()=>document.querySelector('#human-model').dataset.screenAngle==='36');
     await history('angle','36°'); await history('exits','1회');
@@ -134,6 +132,8 @@ async function main() {
     const box = await stage.boundingBox();
     await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
     await page.locator('#cooling-panel:visible').waitFor();
+    await wait('#fan-duty','65');
+    await click('[data-duty="0"]'); await wait('#fan-duty','0');
     assert.deepEqual(await page.evaluate(()=>[fixture.requests,fixture.ports,fixture.cameras]),[0,0,0]);
     assert.equal(mqtt,0);
     await click('#live-mode');

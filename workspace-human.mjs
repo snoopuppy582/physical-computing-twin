@@ -330,7 +330,9 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     const drawingPose = poseDirty && !!rig;
     if (poseDirty) { poseDirty = false; updatePose(); }
     roomScan?.updateCutaway(camera, controls.target, activeView);
-    if (device.fan.visible && device.fanDuty > 0) {
+    // The rotor is under the laptop. Only the exposed fan needs continuous
+    // redraws. Keep the scan idle between observations in all other views.
+    if (activeView === 'fan' && device.fan.visible && device.fanDuty > 0) {
       if (lastFanFrame !== null) device.advance(Math.min(.1, (now - lastFanFrame) / 1000));
       lastFanFrame = now;
       invalidate();
@@ -562,10 +564,11 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
       if (device.setTemperatures(sample)) invalidate();
     },
     setFanDuty(percent) {
+      const previous = device.fanDuty;
       device.setFanDuty(percent);
       container.dataset.fanDuty = String(device.fanDuty);
       if (!device.fanDuty) lastFanFrame = null;
-      invalidate();
+      if (previous !== device.fanDuty) invalidate();
     },
     setChairOffset({x=0,z=0} = {}) {
       const nextX = clamp(Number(x)||0,-.25,.25), nextZ = clamp(Number(z)||0,-.25,.25);
