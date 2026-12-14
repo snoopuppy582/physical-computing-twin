@@ -531,7 +531,7 @@ dialog{width:min(960px,95vw);max-height:91vh;padding:0;border:none;border-radius
 <text x="30" y="28" class="asm-small" text-anchor="middle">노트북</text>
 <text x="142" y="21" class="asm-small" text-anchor="middle">쿨러 USB 허브</text>
 <text x="263" y="24" class="asm-small" text-anchor="middle">2채널 릴레이</text>
-<g font-weight="700" font-size="12"><text x="19" y="132" fill="#11634f">CH1 COM·NO → +</text><text x="169" y="132" fill="#934722">CH2 COM·NO → −</text></g>
+<g font-weight="700" font-size="12"><text x="19" y="132" fill="#11634f">CH1 COM·NO → −</text><text x="169" y="132" fill="#934722">CH2 COM·NO → +</text></g>
 </svg>
 <p>원래 DC 전원을 연결합니다. +를 한 번 보내 한 단계 오르고, −를 한 번 보내 시작값으로 돌아오는지 봅니다.</p></li></ol></div></section>
   <div class="hero">
@@ -569,8 +569,8 @@ dialog{width:min(960px,95vw);max-height:91vh;padding:0;border:none;border-radius
       <div class="wiring">
         <div class="diagram-data"><span class="line-title">USB 데이터 경로</span><div class="flow"><b>노트북</b><i aria-hidden="true">→</i><b>V10 Pro 허브</b><i aria-hidden="true">→</i><b class="terminal">2채널 USB 릴레이</b></div><p>기존 USB 데이터 케이블 → 쿨러의 업스트림 포트 → 외부 허브 포트에 꽂은 릴레이</p></div>
         <div class="diagram-contacts"><span class="line-title">버튼당 두 선 · 총 네 선</span>
-          <div class="wire-row"><span class="ch">CH1</span><span><b>COM1 / NO1</b></span><span class="wire-pair" aria-hidden="true"></span><strong class="target"><em>+</em> 풍속 올림</strong></div>
-          <div class="wire-row"><span class="ch">CH2</span><span><b>COM2 / NO2</b></span><span class="wire-pair" aria-hidden="true"></span><strong class="target"><em>−</em> 풍속 내림</strong></div>
+          <div class="wire-row"><span class="ch">CH1</span><span><b>COM1 / NO1</b></span><span class="wire-pair" aria-hidden="true"></span><strong class="target"><em>−</em> 풍속 내림</strong></div>
+          <div class="wire-row"><span class="ch">CH2</span><span><b>COM2 / NO2</b></span><span class="wire-pair" aria-hidden="true"></span><strong class="target"><em>+</em> 풍속 올림</strong></div>
           <p>각 행에서 COM은 버튼의 한 접점에, NO는 다른 접점에 연결합니다. 접점 한 쌍에 극성은 없습니다. 두 채널의 COM은 서로 묶지 않습니다.</p>
         </div>
         <div class="diagram-foot"><b>본체 전원</b><span>기존 DC 어댑터 → V10 Pro 전원 잭</span></div>
@@ -598,7 +598,7 @@ dialog{width:min(960px,95vw);max-height:91vh;padding:0;border:none;border-radius
         </div></article>
         <article class="step" id="bench-step-4"><div class="step-marker"><span>04</span><small>45–75분</small></div><div class="step-body"><h3>확인한 스위치 다리에 두 가닥씩 붙입니다</h3>
           <p>릴레이 USB도 빼고 쿨러의 DC·모든 USB 분리와 잔류 전압을 다시 확인합니다. 기판을 고정하고 네 선에 + 한 쌍, − 한 쌍을 표시한 뒤 각 버튼에서 확인한 두 다리에 한 가닥씩 납땜합니다. 인접 단자에 납이 번졌는지 확대해서 봅니다.</p>
-          <p>릴레이에서 떼어 둔 <strong>네 선의 반대쪽 끝</strong>에서 각 버튼을 눌렀다 놓으며 02와 같은 변화를 확인합니다. 가볍게 움직여도 접촉이 안정적이면 + 쌍을 COM1·NO1, − 쌍을 COM2·NO2에 조입니다. 전선 피복을 케이스에 고정해 선을 당겨도 납땜부에 힘이 가지 않게 합니다.</p>
+          <p>릴레이에서 떼어 둔 <strong>네 선의 반대쪽 끝</strong>에서 각 버튼을 눌렀다 놓으며 02와 같은 변화를 확인합니다. 가볍게 움직여도 접촉이 안정적이면 왼쪽 − 두 선을 COM1·NO1, 오른쪽 + 두 선을 COM2·NO2에 조입니다. 전선 피복을 케이스에 고정해 선을 당겨도 납땜부에 힘이 가지 않게 합니다.</p>
         </div></article>
         <article class="step" id="bench-step-5"><div class="step-marker"><span>05</span><small>75–95분</small></div><div class="step-body"><h3>선과 릴레이를 고정하고 덮개를 닫습니다</h3>
           <p>릴레이는 쿨러 뒤나 옆의 <strong>외부</strong>에 절연 케이스나 받침으로 고정합니다. 노출된 납땜면과 금속 단자를 덮고 USB 포트와 흡·배기구는 비워 두세요. 케이스 옆이나 뒤에 네 선을 꺼낼 틈이 있는지 실물에서 봅니다. 팬 날개·나사 기둥을 피하고 덮개가 선을 누르지 않는 틈이면 그곳으로 뺍니다.</p>
@@ -606,7 +606,7 @@ dialog{width:min(960px,95vw);max-height:91vh;padding:0;border:none;border-radius
         </div></article>
         <article class="step" id="bench-step-6"><div class="step-marker"><span>06</span><small>95–110분</small></div><div class="step-body"><h3>허브를 통해 + 한 번, − 한 번을 보냅니다</h3>
           <p>두 채널을 OFF로 둡니다. 보드와 덮개가 고정된 상태에서 원래 DC 어댑터와 노트북↔쿨러 USB 데이터 케이블을 연결하고, 릴레이를 <strong>쿨러 외부 허브 포트</strong>에 꽂습니다. 풍속을 중간 단계에 둔 뒤 시작값을 적습니다.</p>
-          <ol><li>노트북에서 CH1을 한 번만 눌렀다 놓는 명령을 보냅니다. 표시창이 손으로 +를 눌렀을 때만큼 오르는지 봅니다.</li><li>CH2에 같은 동작을 한 번 보냅니다. 손으로 −를 눌렀을 때만큼 내려 시작값으로 돌아오는지 봅니다.</li><li>명령이 없을 때 값이 유지되는지, 원래 두 버튼도 각각 한 번씩 동작하는지 확인합니다. 명령 한 번에 여러 단계가 움직이면 OFF 복귀와 펄스 길이를 다시 확인하세요. 배선을 손볼 때는 DC와 모든 USB를 다시 분리합니다.</li></ol>
+          <ol><li>노트북에서 CH2를 한 번만 눌렀다 놓는 명령을 보냅니다. 표시창이 손으로 +를 눌렀을 때만큼 오르는지 봅니다.</li><li>CH1에 같은 동작을 한 번 보냅니다. 손으로 −를 눌렀을 때만큼 내려 시작값으로 돌아오는지 봅니다.</li><li>명령이 없을 때 값이 유지되는지, 원래 두 버튼도 각각 한 번씩 동작하는지 확인합니다. 명령 한 번에 여러 단계가 움직이면 OFF 복귀와 펄스 길이를 다시 확인하세요. 배선을 손볼 때는 DC와 모든 USB를 다시 분리합니다.</li></ol>
         </div></article>
       </div>
     </section>
