@@ -8,7 +8,7 @@
 
 *시뮬레이션에서 ‘빌드’를 선택한 화면입니다. 이미지를 누르면 직접 온도와 화면 각도를 바꿔 볼 수 있습니다.*
 
-**[시연 영상 보기 · 1분 44초](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4)**
+**[YouTube 시연 영상 · 1분 44초](https://youtu.be/glb-rHrXVR0)**　·　**[MP4 직접 재생](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4)**
 
 [00:04 센서 부착](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=4)　·　[00:30 냉각 조절](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=30)　·　[00:56 덮개와 3D 화면](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=56)　·　[01:40 작업 기록](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=100)
 
