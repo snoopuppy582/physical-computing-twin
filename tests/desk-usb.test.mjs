@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mountDeskUSB } from '../desk-usb.mjs';
 
-const up = [0xa0, 1, 1, 0xa2], down = [0xa0, 2, 1, 0xa3];
+const down = [0xa0, 1, 1, 0xa2], up = [0xa0, 2, 1, 0xa3];
 const off1 = [0xa0, 1, 0, 0xa1], off2 = [0xa0, 2, 0, 0xa2];
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -78,11 +78,13 @@ test('explicit port selection and activation precede any writing; no overlapping
   assert.deepEqual(h.frames, [off1, off2, up]);
   await h.tick(1);
   await h.click('plus');
-  assert.deepEqual(h.frames, [off1, off2, up, off1]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2]);
+  assert.equal(h.events.at(-1).step, 1);
   await h.tick(450);
   await h.click('minus');
   await h.tick(150);
-  assert.deepEqual(h.frames.slice(-2), [down, off2]);
+  assert.deepEqual(h.frames.slice(-2), [down, off1]);
+  assert.equal(h.events.at(-1).step, -1);
   assert.match(h.events.at(-1).message, /수동 − 1회 전송/);
   await h.click('port');
   assert.ok(h.port.closed);
@@ -104,9 +106,9 @@ test('automatic steps wait for sustained heat, latch once and reverse only after
   await h.sample(50, null, 8); // Missing hot GPU does not mean cooled GPU.
   await h.sample(50, 73, 8);
   await h.sample(50, 72, 5);
-  assert.deepEqual(h.frames, [off1, off2, up, off1]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2]);
   await h.sample(50, 72, 12);
-  assert.deepEqual(h.frames, [off1, off2, up, off1, down, off2]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2, down, off1]);
 });
 
 test('a repeated sample, invalid sensor, tab suspension or changed threshold cannot complete a hold', async t => {
@@ -128,11 +130,11 @@ test('a repeated sample, invalid sensor, tab suspension or changed threshold can
   assert.deepEqual(h.frames.at(-1), up);
   h.visible(false);
   await settle();
-  assert.deepEqual(h.frames.at(-1), off1);
+  assert.deepEqual(h.frames.at(-1), off2);
   assert.equal(h.events.at(-1).connected, true);
   h.visible(true);
   await h.sample(80, null, 8);
-  assert.deepEqual(h.frames, [off1, off2, up, off1]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2]);
 });
 
 test('stopping automatic control never sends a reverse step or repeats the previous step on resume', async t => {
@@ -145,9 +147,9 @@ test('stopping automatic control never sends a reverse step or repeats the previ
   await h.click('auto');
   await h.sample(76, 78, 8);
   await h.sample(65, null, 8); // Second hot sensor must also cool down.
-  assert.deepEqual(h.frames, [off1, off2, up, off1]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2]);
   await h.sample(65, 65, 8);
-  assert.deepEqual(h.frames.slice(-2), [down, off2]);
+  assert.deepEqual(h.frames.slice(-2), [down, off1]);
 });
 
 test('pagehide releases an active contact immediately and closes the port', async t => {
@@ -156,7 +158,7 @@ test('pagehide releases an active contact immediately and closes the port', asyn
   await h.click('minus');
   h.win.dispatchEvent(new Event('pagehide'));
   await settle();
-  assert.deepEqual(h.frames, [off1, off2, down, off2]);
+  assert.deepEqual(h.frames, [off1, off2, down, off1]);
   assert.equal(h.port.closed, true);
   assert.equal(h.events.at(-1).connected, false);
 });
@@ -183,7 +185,7 @@ test('a failed ON still attempts OFF, reports the error and does not retry', asy
   await h.enable();
   await h.click('plus');
   await h.sample(90, 90, 10);
-  assert.deepEqual(h.frames, [off1, off2, up, off1]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2]);
   assert.equal(h.port.closed, true);
   assert.match(h.events.at(-1).message, /전송 오류/);
 });
@@ -193,7 +195,7 @@ test('a stalled ON queues OFF at 150ms, then times out without repeating', async
   await h.enable();
   await h.click('plus');
   await h.tick(150);
-  assert.deepEqual(h.frames, [off1, off2, up, off1]);
+  assert.deepEqual(h.frames, [off1, off2, up, off2]);
   await h.tick(850);
   assert.equal(h.port.closed, true);
   assert.equal(h.events.at(-1).connected, false);

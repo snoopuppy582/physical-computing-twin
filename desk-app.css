@@ -148,6 +148,9 @@ body.wide .workbench {grid-template-rows:1fr}
 #demo-angle-box label {font-size:13px;font-weight:600}
 #demo-match {margin:8px 0}
 #control-angle-led[data-match=true] {color:var(--green)}
+#control-angle-led[data-color=blue] {color:#165db1}
+#control-angle-led[data-color=red] {color:#b32b24}
+#control-angle-led[data-color=yellow] {color:#896000}
 .angle-actions:has(.action-primary) .angle-connect {background:white;color:var(--ink)}
 #workspace-panel .wv-tools,.guidance-grid,.ergonomics-control .ergonomic-readings,.camera-layout-card {grid-template-columns:minmax(0,1fr)}
 .wv-settings {border-left:0;border-top:1px solid var(--line)}
@@ -196,7 +199,7 @@ body.wide .workbench {grid-template-rows:1fr}
   .workbench {grid-template-rows:minmax(0,1fr) auto}
 }
 @media (max-width:710px) {
-  body {grid-template-rows:54px 1fr}
+  body {grid-template-rows:54px minmax(0,1fr)}
   .desk-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:46px minmax(230px,42%) minmax(0,1fr)}
   body.wide .desk-layout {grid-template-rows:46px 1fr}
   .brand {font-size:15px;gap:6px;letter-spacing:.005em}
@@ -250,3 +253,20 @@ body.wide .workbench {grid-template-rows:1fr}
     border:3px solid #eef7f2;border-top-color:#006e5a;animation:spin .9s linear infinite
   }
 }
+
+#rpm-entry,.angle-bell {display:flex;align-items:center;gap:9px;margin:13px 0 7px;font-size:13px;font-weight:650}
+#rpm-entry {justify-content:space-between}
+#rpm-entry small,#cpu-rule {font-size:12px;color:var(--muted);font-weight:500}
+#initial-rpm {width:130px;border:1px solid #b8cdc3;border-radius:8px;padding:8px;font:inherit;color:var(--ink);text-align:right}
+#sensor-connect:disabled {opacity:.68}
+.rpm-steps {grid-template-columns:1fr 1fr}
+.rpm-steps button {font-size:15px}
+.fan-control p+p {margin-top:7px}
+#mode-note:not(:empty) {background:var(--soft);color:#13564b;border-radius:8px;padding:8px 10px}
+.rpm-curve {width:100%;border-collapse:collapse;margin-top:10px;font-variant-numeric:tabular-nums}
+.rpm-curve :is(td,th) {text-align:right;border-bottom:1px solid var(--line);padding:5px 8px}
+.rpm-curve :first-child:is(td,th) {text-align:left}
+.rpm-curve .current {background:var(--soft);color:var(--green);font-weight:700}
+.angle-bell input {accent-color:var(--green)}
+.readings button b:has(#fan-duty) {white-space:nowrap;font-size:clamp(16px,1.65vw,25px)}
+.readings button b:has(#fan-duty) small {font-size:11px}

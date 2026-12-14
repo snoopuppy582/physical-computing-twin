@@ -78,7 +78,8 @@ class AngleCheck:
             return '측정 시각이 범위를 벗어났습니다. 보드 신호와 시계를 확인하세요.'
         value = sample.get('angleDeg')
         if not number(value, -180, 180):
-            return '보드 응답 있음. 각도가 없어 IMU 배선과 부착 방향을 확인해야 합니다.'
+            warning = 'LED 노랑 · ' if sample.get('ledColor') == 'yellow' else ''
+            return '보드 응답 있음. ' + warning + '각도가 없어 IMU 배선과 부착 방향을 확인해야 합니다.'
         device, seq = sample.get('device'), sample.get('seq')
         if not isinstance(device, str) or not device or type(seq) is not int or seq < 0:
             return '측정 번호 없음. 최신 MSI 온도 제어판을 다시 실행하세요.'
@@ -97,8 +98,11 @@ class AngleCheck:
         reference = f'기준 {ref:.1f}°' if number(ref, -180, 180) else '기준 미저장'
         if sample.get('ledOwner') == 'flight':
             led = 'LED 비행기 모드'
+        elif isinstance(sample.get('ledColor'), str):
+            names = {'green': '초록', 'red': '빨강', 'blue': '파랑', 'yellow': '노랑'}
+            led = 'LED ' + names.get(sample['ledColor'], '출력 미확인')
         elif sample.get('ledOwner') == 'environment' and type(sample.get('ledGreen')) is bool:
-            led = 'LED 초록' if sample['ledGreen'] else 'LED 꺼짐'
+            led = 'LED 초록' if sample['ledGreen'] else 'LED 초록 아님'
         else:
             led = 'LED 상태 미확인'
         return f'{status} #{seq}  {value:.1f}° ({age_text(age)})  {reference}  보드 보고 {led}'

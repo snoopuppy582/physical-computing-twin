@@ -5,6 +5,26 @@ export const DEFAULT_ROOM = '202611300001';
 const LOCAL = 'http://127.0.0.1:47831/angle';
 const FRESH_MS = 6000;
 const outcomes = ['saved', 'cleared', 'resumed', 'hold-still', 'no-reference', 'storage-error'];
+const ledColors = ['blue', 'yellow', 'red', 'green', 'unavailable'];
+
+export function angleLedLabel(sample) {
+  if (!sample) return '수신 대기';
+  if (sample.ledOwner === 'flight') return '비행기 실습 사용 중';
+  if (sample.ledColor === 'unavailable') return 'LED 출력 미확인';
+  if (sample.estimatedColor) {
+    if (sample.ledColor === 'yellow') return '노랑 추정 · 센서 확인';
+    if (sample.ledColor === 'blue') return '파랑 추정 · 기준 미설정';
+    return '빨강 추정 · 복귀 대기';
+  }
+  if (sample.ledColor === 'yellow') return '노랑 · 센서 확인';
+  if (sample.ledColor === 'blue') return '파랑 · 기준 미설정';
+  if (sample.ledColor === 'red') {
+    const gap = Math.abs((sample.angleDeg - sample.referenceDeg + 540) % 360 - 180);
+    return gap <= 3 ? '빨강 · 복귀 확인 중' : '빨강 · 기준 이탈';
+  }
+  if (sample.ledGreen) return sample.matched ? '초록 · 기준 일치' : '초록 · 2초 유지 중';
+  return sample.ledOwner === 'environment' ? '초록 꺼짐' : '기준각 대기';
+}
 
 function angleValue(n) {
   return Number.isFinite(n) && Math.abs(n) <= 180;
@@ -16,8 +36,11 @@ export function normalizeAngle(raw, now = Date.now()) {
       typeof raw.matched !== 'boolean' || typeof raw.stable !== 'boolean' ||
       !['environment', 'flight', 'none'].includes(raw.ledOwner) || typeof raw.ledGreen !== 'boolean') return null;
   const measured = raw.angleDeg !== null;
+  if (raw.ledColor != null && (!ledColors.includes(raw.ledColor) || raw.ledOwner !== 'environment' ||
+      (raw.ledColor === 'green') !== raw.ledGreen)) return null;
   const sample = {at: raw.at, angleDeg: raw.angleDeg, referenceDeg: raw.referenceDeg, matched: measured && raw.matched,
     stable: measured && raw.stable, ledOwner: raw.ledOwner, ledGreen: measured && raw.ledOwner === 'environment' && raw.ledGreen,
+    ledColor: raw.ledColor ?? null,
     ack: typeof raw.ack === 'string' ? raw.ack : null, result: outcomes.includes(raw.result) ? raw.result : null};
   // Older versions of the local bridge omit the board session and frame number.
   if (raw.device !== undefined || raw.seq !== undefined) {
@@ -33,7 +56,8 @@ export function readAnglePacket(body, now = Date.now()) {
   if (!body || body.v !== 1 || body.kind !== 'angle' || !Number.isSafeInteger(body.seq) || body.seq < 0 ||
       typeof body.device !== 'string') return null;
   return normalizeAngle({device: body.device, seq: body.seq, at: body.t, angleDeg: body.angle, referenceDeg: body.reference, matched: body.matched,
-    stable: body.stable, ledOwner: body.ledOwner, ledGreen: body.green, ack: body.ack, result: body.result}, now);
+    stable: body.stable, ledOwner: body.ledOwner, ledGreen: body.green, ledColor: body.ledColor,
+    ack: body.ack, result: body.result}, now);
 }
 
 function actions(request, close) {
@@ -117,6 +141,11 @@ export function connectLocalAngle({onState = () => {}, onAngle = () => {}, onAct
       if (data?.state === 'connecting' || data?.state === 'reconnecting') { state(data.state); return; }
       state('connected');
       const sample = normalizeAngle(data);
+      // A previous bridge sends just the green bit. Never infer a successful match.
+      if (sample?.ledOwner === 'environment' && data.ledColor === undefined && !sample.ledGreen) {
+        sample.ledColor = sample.angleDeg === null ? 'yellow' : sample.referenceDeg === null ? 'blue' : 'red';
+        sample.estimatedColor = true;
+      }
       if (sample && sample.at > latestAt) { latestAt = sample.at; onAngle(sample); }
     } catch {
       if (!closed) state('error');

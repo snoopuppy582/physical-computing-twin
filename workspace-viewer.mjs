@@ -1,7 +1,7 @@
-import {simulated, localRoom, connectDemoFan} from './desk-mode.mjs';
-import {mountDeskHistory} from './desk-history.mjs?v=v10-1';
-import {roomFromURL, STALE_MS} from './cooler-core.mjs';
-import {connectCooler} from './cooler-mqtt.mjs';
+import {simulated, localRoom} from './desk-mode.mjs';
+import {angleLedLabel} from './workspace-angle.mjs?v=v10-1';
+import {mountDeskHistory} from './desk-history.mjs?v=rpm-history-1';
+import {roomFromURL} from './cooler-core.mjs';
 import {liveTemperatures, validThreshold} from './cooler-thermal.mjs';
 import {createWorkspaceReceiver} from './workspace-sync.mjs?v=perf1';
 import {mountErgonomics} from './workspace-ergonomics-ui.mjs?v=ergonomics1';
@@ -10,10 +10,10 @@ const $ = id => document.getElementById(id);
 const stage = $('human-model');
 const sessionLog = mountDeskHistory($('desk-history'));
 let loggedAt = 0;
-if (!simulated) $('usb-body').addEventListener('desk-usb-status', event => sessionLog.recordUSB(event.detail));
+
 const updateErgonomics = mountErgonomics($('viewer-ergonomics'));
 const number = new Intl.NumberFormat('ko-KR', {maximumFractionDigits:1});
-const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'thermal', 'side-posture', 'location', 'multiview']);
+const groups = new Set(['panel', 'pose', 'chair', 'angle', 'lid', 'sound', 'side-posture', 'location', 'multiview']);
 const slotNames = {front:'정면', side:'측면', oblique:'사선'};
 const chairLabels = {
   nearer:'앞으로', farther:'뒤로', stationary:'제자리', 'body-only':'상체만 접근',
@@ -21,9 +21,9 @@ const chairLabels = {
 };
 const poses = document.querySelectorAll('button[data-body-mode]');
 const views = document.querySelectorAll('button[data-view]');
-let room, receiver, model, mqtt, timer, generation = 0;
+let room, receiver, model, timer, generation = 0;
 let bodyMode = 'human', view = 'three-quarter';
-let signal, duty, ack, lastCommand, lastReport, broker;
+let duty = 0, rpm = null;
 let sceneError, scanState, humanState, contextLost;
 let lastAux;
 let recordingUntil=0;
@@ -201,9 +201,7 @@ function renderAngle(now) {
   write('angle-current', value(degrees));
   write('lid-status', lidState === 'closed' ? '닫힘' : lidState === 'open' ? '열림' : '수신 대기');
   write('angle-reference', value(boardLive ? reading.referenceDeg : null));
-  write('angle-led', !boardLive ? '수신 대기' : reading.ledOwner === 'flight' ? '비행기 실습 사용 중' :
-    reading.ledGreen ? '초록 · 기준 일치' : degrees === null ? '측정 대기' :
-    Number.isFinite(reading.referenceDeg) ? '꺼짐' : '기준 미설정');
+  write('angle-led', angleLedLabel(boardLive ? reading : null));
   if ($('angle-led')) $('angle-led').dataset.live = String(Boolean(boardLive && reading.ledGreen));
 }
 
@@ -226,15 +224,11 @@ function renderThermal(now) {
       gpuAt:temperatures.gpu === null ? null : thermal?.gpuAt,
       angleDeg:measured ? angle.sample.angleDeg : null, referenceDeg:reference ? angle.sample.referenceDeg : null,
       angleAt:measured ? angle.sample.at : null,
-      threshold:thermal?.threshold ?? null, duty:signal === 'active' ? duty : null,
+      threshold:thermal?.threshold ?? null, duty:rpm === null ? null : duty, rpm,
       matched:reference ? angle.sample.matched : null});
   }
   write('cpu-temp', value(temperatures.cpu));
   write('gpu-temp', value(temperatures.gpu));
-  const setting = thermal?.mode === 'auto' && validThreshold(thermal.threshold) ? '자동 · ' + thermal.threshold + '°C부터 강풍' :
-    thermal?.mode === 'manual' ? '수동' : '';
-  write('fan-setting', setting);
-  if ($('fan-setting')) $('fan-setting').hidden = !setting;
 }
 
 function renderSound() {
@@ -247,24 +241,27 @@ function renderSound() {
 
 function renderFan() {
   if (lastDuty !== duty) {
-    model?.setFanDuty(duty);
+    model?.setFanDuty(duty,rpm);
     lastDuty = duty;
   }
-  write('fan-duty', signal === 'active' ? value(duty) : '—');
+  write('fan-duty', rpm == null ? '—' : String(rpm));
   const rotor = document.querySelector('.rotor');
-  rotor.classList.toggle('running', signal === 'active' && duty > 0);
+  rotor.classList.toggle('running', duty > 0);
   rotor.style.setProperty('--turn', (120 / Math.max(duty, 1)) + 's');
-  const message = signal === 'active' ? (duty ? (simulated ? '모의 출력 반영' : 'MQTT 출력 반영') : '정지 명령 반영') :
-    signal === 'stale' ? '신호 끊김 · 정지' : broker === 'connected' ? '제어 명령 대기' :
-    broker === 'connecting' || broker === 'subscribing' ? 'MQTT 연결 중' : 'MQTT 연결 대기';
-  write('fan-status', message);
 }
 
-// Only received MQTT commands drive the simulated rotor. Neither the local
-// slider nor a telemetry heartbeat confirms that a fan command was delivered.
-function report() {
-  if (model && !contextLost && stage.querySelector('canvas')) mqtt?.status({duty, signal, ack});
-}
+// Only this page's relay controller or the isolated simulator drives the 3D fan.
+document.addEventListener('desk-cooling', ({detail}) => {
+  rpm = detail.rpm;
+  duty = rpm == null ? 0 : Math.round(rpm * 100 / 3500);
+  sessionLog.recordFan({now:Date.now(),simulated,rpm,target:detail.target});
+  if (!simulated && detail.command) sessionLog.recordUSB(detail.command);
+  state.set('thermal',detail.thermal);
+  if (rpm !== null) linked.add('thermal'); else linked.delete('thermal');
+  updateLink();
+  renderFan();
+  renderThermal(Date.now());
+});
 
 function selectControls() {
   for (const button of poses) button.setAttribute('aria-pressed', String(button.dataset.bodyMode === bodyMode));
@@ -289,9 +286,8 @@ stage.addEventListener('webglcontextlost', event => {
 }, true);
 stage.addEventListener('webglcontextrestored', () => {
   contextLost = false;
-  model?.setFanDuty(duty);
+  model?.setFanDuty(duty,rpm);
   updateSceneStatus();
-  report();
 }, true);
 
 function tick() {
@@ -302,16 +298,6 @@ function tick() {
   renderChair(now);
   renderAngle(now);
   renderThermal(now);
-  if (signal === 'active' && now - lastCommand > STALE_MS) {
-    duty = 0;
-    signal = 'stale';
-    renderFan();
-    report();
-  }
-  if (now - lastReport >= 2000) {
-    lastReport = now;
-    report();
-  }
 }
 
 async function loadScene(token) {
@@ -343,7 +329,6 @@ async function loadScene(token) {
     lastLid = lastAngle = lastFrame = lastZ = lastDuty = lastHand = lastJoints = undefined;
     tick();
     renderFan();
-    report();
   } catch {
     if (token !== generation) return;
     sceneError = '3D 장면을 열지 못했습니다. 페이지를 새로고침해 주세요.';
@@ -366,10 +351,6 @@ function start() {
   state.clear();
   linked.clear();
   loggedAt = 0;
-  duty = lastCommand = lastReport = 0;
-  signal = 'waiting';
-  ack = null;
-  broker = 'connecting';
   humanState = scanState = 'loading';
   sceneError = '';
   contextLost = false;
@@ -401,36 +382,8 @@ function start() {
     else if (group === 'side-posture') renderPosture(now);
     else if (group === 'chair') renderChair(now);
     else if (group === 'angle' || group === 'lid') renderAngle(now);
-    else if (group === 'thermal') renderThermal(now);
     else if (group === 'sound') renderSound();
   });
-  try {
-    mqtt = (simulated ? connectDemoFan : connectCooler)({room, role:'viewer',
-      onState(status) {
-        if (token !== generation) return;
-        broker = status;
-        if (status !== 'connected') {
-          if (signal === 'active') signal = 'stale';
-          duty = 0;
-          ack = null;
-        }
-        renderFan();
-        if (status === 'connected') report();
-      },
-      onCommand(message) {
-        if (token !== generation || !fresh(message.t, Date.now(), STALE_MS)) return;
-        duty = message.duty;
-        signal = 'active';
-        lastCommand = message.t;
-        ack = {device:message.device, seq:message.seq};
-        renderFan();
-        report();
-      }
-    });
-  } catch {
-    broker = 'error';
-    renderFan();
-  }
   timer = setInterval(tick, 500);
   loadScene(token);
 }
@@ -440,9 +393,8 @@ function stop() {
   ++generation;
   clearInterval(timer);
   receiver?.close();
-  mqtt?.close();
   model?.dispose();
-  receiver = mqtt = model = null;
+  receiver = model = null;
   state.clear();
   linked.clear();
 }

@@ -1,4 +1,5 @@
 import {integrated, simulated, localRoom, connectDemoAngle} from './desk-mode.mjs';
+import * as angleAPI from './workspace-angle.mjs?v=v10-1';
 import {createWorkspaceAudio} from './workspace-audio.mjs';
 import {roomFromURL} from './cooler-core.mjs?v=desk-room';
 import {createWorkspaceSender} from './workspace-sync.mjs?v=perf1';
@@ -38,7 +39,6 @@ let cameraActive = false;
 let manualChairTouched = false;
 let trackedChairZ = null;
 let lastChairPacket = null;
-let angleAPI = null;
 let localLid = null;
 let latestLid = null;
 let sound = null;
@@ -74,10 +74,15 @@ function formatAngle(degrees) {
   return Number.isFinite(degrees) ? displayDegrees.format(degrees) : '—';
 }
 
-function freshSample() {
-  if (connection !== 'connected' || !Number.isFinite(latest?.angleDeg)) return null;
+function freshBoard() {
+  if (connection !== 'connected' || !latest) return null;
   const age = Date.now() - latest.at;
   return age >= -1500 && age <= FRESH_MS ? latest : null;
+}
+
+function freshSample() {
+  const board = freshBoard();
+  return Number.isFinite(board?.angleDeg) ? board : null;
 }
 
 function renderAudioNotice(state) {
@@ -98,6 +103,7 @@ function renderAudioNotice(state) {
 function renderAudio(state) {
   $('audio-stream').checked = state.stream;
   $('audio-cue').checked = state.cue;
+  if ($('angle-cue')) $('angle-cue').checked = state.cue;
   $('audio-mute').setAttribute('aria-pressed', String(state.muted));
   const percent = Math.round(state.volume * 100);
   $('audio-volume').value = String(percent);
@@ -116,6 +122,7 @@ function openAudioSession() {
 }
 openAudioSession();
 $('audio-stream').addEventListener('change', event => sound?.setStream(event.target.checked));
+$('angle-cue')?.addEventListener('change', event => sound?.setCue(event.target.checked));
 $('audio-cue').addEventListener('change', event => sound?.setCue(event.target.checked));
 $('audio-volume').addEventListener('input', event => sound?.setVolume(Number(event.target.value) / 100));
 $('audio-mute').addEventListener('click', () => sound?.setMuted(!sound.state.muted));
@@ -157,6 +164,7 @@ function statusText(sample) {
   }
   if (!Number.isFinite(sample.referenceDeg)) return '화면을 편한 위치에서 잠시 멈추고 현재 각도를 저장하세요.';
   if (sample.matched) return '저장한 화면 각도에 맞았습니다.';
+  if (sample.ledGreen) return '여기서 멈추세요. 2초간 유지하면 복귀가 확정됩니다.';
   const difference = (sample.angleDeg - sample.referenceDeg + 540) % 360 - 180;
   if (Math.abs(difference) <= 3) return '기준 각도 근처입니다. 화면을 잠시 멈춰 주세요.';
   return '저장한 위치보다 ' + (difference > 0 ? '뒤' : '앞') + '로 ' + formatAngle(Math.abs(difference)) + '° 기울었습니다.';
@@ -169,9 +177,9 @@ function renderAngle() {
   const reference = sample?.referenceDeg ?? null;
   write('angle-current', formatAngle(current));
   write('angle-reference', Number.isFinite(reference) ? formatAngle(reference) + '°' : '—');
-  const led = !sample ? '—' : sample.ledOwner === 'flight' ? '비행기 실습 사용 중' :
-    sample.ledGreen ? '초록 · 기준 일치' : sample.ledOwner === 'environment' ? '초록 꺼짐' : '기준각 대기';
-  write('angle-led', led);
+  const board = freshBoard();
+  write('angle-led', angleAPI.angleLedLabel(board));
+  $('angle-led').dataset.color = board?.ledColor || '';
   $('angle-led').dataset.match = String(Boolean(sample?.ledGreen));
   write('angle-link-state', simulated ? '모의 센서' : sample ? '실시간 IMU' : stateLabels[connection]);
   $('angle-link-state').dataset.live = String(Boolean(sample));
@@ -179,7 +187,7 @@ function renderAngle() {
   write('angle-connect', transport || inProgress || localLid ? '연결 해제' : '이 노트북 연결');
   $('angle-save').disabled = !sample?.stable || Boolean(pending);
   $('angle-save').classList.toggle('action-primary', !$('angle-save').disabled);
-  $('angle-resume').hidden = !sample || sample.ledOwner !== 'flight' || !Number.isFinite(reference);
+  $('angle-resume').hidden = board?.ledOwner !== 'flight';
   $('angle-resume').disabled = Boolean(pending);
   write('angle-help', statusText(sample));
 }
@@ -223,8 +231,6 @@ async function attachBoard(method) {
     }).catch(() => {});
   }
   try {
-    if (!simulated) angleAPI ??= await import('./workspace-angle.mjs?v=v10-1');
-    if (token !== generation) return;
     const listeners = {
       onState(state) {
         if (token !== generation) return;
@@ -285,7 +291,7 @@ function clearNoticeLater(token) {
 }
 
 function boardCommand(method) {
-  if (!freshSample() || pending) return;
+  if (!(method === 'resumeReference' ? freshBoard() : freshSample()) || pending) return;
   const id = transport?.[method]();
   notice = '';
   if (id) {
@@ -354,11 +360,8 @@ function showCameraStop() {
 
 function mountAngle() {
   if (simulated) return;
-  import('./workspace-angle.mjs?v=v10-1').then(api => {
-    angleAPI = api;
-    if (!$('angle-host').value) $('angle-host').value = api.DEFAULT_HOST;
-    if (!$('angle-room').value) $('angle-room').value = api.DEFAULT_ROOM;
-  }).catch(() => {});
+  if (!$('angle-host').value) $('angle-host').value = angleAPI.DEFAULT_HOST;
+  if (!$('angle-room').value) $('angle-room').value = angleAPI.DEFAULT_ROOM;
 }
 
 async function mountWorkspace() {
@@ -457,7 +460,7 @@ function updateRoute() {
   activeView = next;
   showCameraStop();
   for (const key of tools) $(key + '-panel').hidden = next !== key;
-  $('connection').hidden = next !== 'cooling';
+  if ($('connection')) $('connection').hidden = next !== 'cooling';
   window.dispatchEvent(new Event('dashboardviewchange'));
   if (next === 'workspace') { renderErgonomics(); if (!simulated) mountWorkspace(); }
   if (next === 'angle') { renderAngle(); mountAngle(); }

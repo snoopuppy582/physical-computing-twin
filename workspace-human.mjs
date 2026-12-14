@@ -107,7 +107,23 @@ function buildRig(model) {
 
   const auxTimes={};
   let rightWrist=null;
-  function seatedPose(hand, frame, mapped, auxiliary=[]) {
+  // Analytic two-link reach for the neutral pose only. Recorded joint
+  // directions always take priority. Avoid stretching with a distant chair.
+  function reachRest(side, lengths, target, pole, palm) {
+    const arm=bones[side+'Arm'], elbow=bones[side+'ForeArm'];
+    const direction=target.clone().sub(worldPosition(arm));
+    const [a,b]=lengths;
+    const distance=clamp(direction.length(),Math.abs(a-b)+.001,a+b-.001);
+    direction.normalize();
+    pole.addScaledVector(direction,-pole.dot(direction)).normalize();
+    const along=(a*a+distance*distance-b*b)/(2*distance);
+    const bend=Math.sqrt(Math.max(0,a*a-along*along));
+    const humerus=direction.clone().multiplyScalar(along).addScaledVector(pole,bend);
+    aim(arm,elbow,humerus);
+    aim(elbow,bones[side+'Hand'],direction.multiplyScalar(distance).sub(humerus));
+    orientHand(bones,side,palm);
+  }
+  function seatedPose(hand, frame, mapped, auxiliary=[], atDesk=false) {
     for(const key of Object.keys(auxTimes))delete auxTimes[key];
     function backup(indices) {
       let best=null,quality=0;
@@ -153,6 +169,11 @@ function buildRig(model) {
     }
     if(lastLegs)model.position.y+=clamp(seatedFloor-floor(),-.13,.62);
     const [shoulderLeft,shoulderRight] = group([11,12]);
+    if (!shoulderLeft && !shoulderRight && !standing) {
+      axisRotation(bones.Spine,vec(1,0,0),.043);
+      axisRotation(bones.Neck,vec(1,0,0),.115);
+      axisRotation(bones.Head,vec(0,1,0),.158);
+    }
     const [trunkLeft,trunkRight,hipLeft,hipRight] = group([11,12,23,24]);
     // With seated hips outside the frame, the relative approach cue can still
     // animate a small torso movement without claiming a measured spine angle.
@@ -210,8 +231,16 @@ function buildRig(model) {
         }
       }
       if(side==='Right')rightWrist=wrist;
+      if(atDesk && !standing && !upper && !forearm && !palm && !frame && !mapped?.size) {
+        const mouse = side==='Right' && mousing;
+        const target = mouse ? vec(-.379,.724,.151)
+          : side==='Left' ? vec(.141,.766,.303) : vec(-.203,.813,.281);
+        reachRest(side,armLengths[sideIndex],target,vec(sign*.58,-1,-.67),
+          mouse ? vec(.054,.025,1) : vec(-sign*.16,.09,1));
+        continue;
+      }
       aim(bones[side+'Arm'], bones[side+'ForeArm'], upper || vec(sign*.13,-.92,mousing ? .20 : .36));
-      aim(bones[side+'ForeArm'], bones[side+'Hand'], forearm || vec(sign*(mousing ? .15 : -.36),.12,.98));
+      aim(bones[side+'ForeArm'], bones[side+'Hand'], forearm || vec(sign*(mousing ? .15 : -.36), .12,.98));
       orientHand(bones, side, palm || forearm || vec(sign*(mousing ? -.02 : -.16),-.10,1));
     }
   }
@@ -225,12 +254,12 @@ function buildRig(model) {
 }
 
 const viewOffsets = {
-  'three-quarter': [-2.16, 1.66, -1.97],
+  'three-quarter': [-2.25, 1.67, -2.14],
   side: [3, .23, -.16],
   front: [-.22, .78, 3.1],
   mirror: [0, 0, 3.1],
-  laptop: [-.29, .52, -1.18],
-  fan: [-.055, .83, -.68]
+  laptop: [-.52, .65, -1.21],
+  fan: [-.23, 1.24, -.82]
 };
 
 function disposeResources(scene) {
@@ -278,23 +307,24 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
   report('loading', '인체 모델을 불러오는 중');
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.12;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xcbd9d3);
-  scene.fog = new THREE.FogExp2(0xcbd9d3, .032);
-  scene.add(new THREE.HemisphereLight(0xfffaf0, 0x8b9e92, 1.55));
-  const key = new THREE.DirectionalLight(0xffefd9, 2.65);
-  key.position.set(-2.5, 4.2, 3.0);
+  scene.background = new THREE.Color(0xd5d8d8);
+  scene.fog = new THREE.FogExp2(0xd5d8d8, .032);
+  scene.add(new THREE.HemisphereLight(0xfffbf6, 0x95877d, 1.48));
+  const key = new THREE.DirectionalLight(0xfff1df, 2.32);
+  key.position.set(-2.8, 4.4, 1.3);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
   Object.assign(key.shadow.camera, {left:-1.65,right:1.65,top:1.65,bottom:-1.65,near:.2,far:9});
-  key.shadow.normalBias = .009;
-  key.shadow.bias = -.0004;
+  key.shadow.normalBias = .0012;
+  key.shadow.bias = -.00012;
   key.shadow.intensity = .58;
-  scene.add(key);
-  const fill = new THREE.DirectionalLight(0xecf5ff, 1.12);
+  scene.add(key,key.target);
+  const fill = new THREE.DirectionalLight(0xe6efff, .86);
   fill.position.set(2, 2.0, -2.0);
   scene.add(fill);
   const device = createDeskDevice();
@@ -329,6 +359,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     if (disposed || !container.clientWidth || !container.clientHeight) return;
     const drawingPose = poseDirty && !!rig;
     if (poseDirty) { poseDirty = false; updatePose(); }
+    if (drawingPose && person.visible) renderer.shadowMap.needsUpdate = true;
     roomScan?.updateCutaway(camera, controls.target, activeView);
     // The rotor is under the laptop. Only the exposed fan needs continuous
     // redraws. Keep the scan idle between observations in all other views.
@@ -340,7 +371,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     renderer.render(scene,camera);
     if (drawingPose) onPoseDrawn(rig.readPose,rig.auxTimes,rig.rightWrist);
     if (roomScan && container.dataset.roomState === 'rendering' &&
-        (roomScan.spark.activeSplats > 0 || !roomScan.fixed.visible)) roomState('ready');
+        (roomScan.spark.activeSplats > 0 || !roomScan.spark.visible)) roomState('ready');
   }
   function invalidate() {
     if (!disposed && !raf) raf = requestAnimationFrame(render);
@@ -349,8 +380,9 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     const w = container.clientWidth, h = container.clientHeight;
     if (!w || !h) return;
     const aspect = w/h;
-    const halfH = activeView === 'laptop' ? Math.max(.265, .265/aspect)
-      : activeView === 'fan' ? Math.max(.18, .24/aspect) : Math.max(.98, .94/aspect);
+    const halfH = activeView === 'laptop' ? Math.max(.271, .275/aspect)
+      : activeView === 'fan' ? Math.max(.187, .238/aspect)
+      : activeView === 'three-quarter' ? Math.max(.903,.961/aspect) : Math.max(.98, .94/aspect);
     camera.left = -aspect*halfH;
     camera.right = aspect*halfH;
     camera.top = halfH; camera.bottom = -halfH;
@@ -370,9 +402,12 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     overlay.root.visible = !closeup && mappedPoints.size > 0;
     if (!wasVisible && person.visible) skeletonView?.update();
     applyChair();
-    if (activeView === 'laptop') device.hinge.getWorldPosition(controls.target).y += .013;
+    if (activeView === 'laptop') {
+      device.hinge.getWorldPosition(controls.target).add(vec(.005,.036,-.067));
+    }
     else if (activeView === 'fan') device.fan.getWorldPosition(controls.target).y -= .012;
-    else controls.target.set(0, activeView === 'three-quarter' ? .78 : .68, .22);
+    else if (activeView === 'three-quarter') controls.target.set(-.14,.707,.153);
+    else controls.target.set(0,.68,.22);
     camera.position.set(...orientation).add(controls.target);
     camera.zoom = 1;
     camera.updateProjectionMatrix();
@@ -385,7 +420,8 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     const tracking = activeFrame || mapPoseLive;
     const blend = !immediate && tracking && lastPoseTime !== null;
     if (blend) rig.joints.forEach((joint,i) => previousPose[i].copy(joint.quaternion));
-    rig.seatedPose(hand, activeFrame, mappedPoints, auxiliary);
+    const atDesk = !!roomScan && activePlace==='home' && activeView==='three-quarter';
+    rig.seatedPose(hand,activeFrame,mappedPoints,auxiliary,atDesk);
     const now = performance.now();
     if (blend) {
       // Pose and room observations that arrive together share one update.
@@ -420,9 +456,15 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
       controls.target.y += dy; camera.position.y += dy;
       controls.target.z += dz; camera.position.z += dz;
     }
-    // Shadows are already present in the scan. Only the modeled props need
-    // the extra shadow rendering pass.
-    renderer.shadowMap.enabled = !useScan;
+    // Concentrate texels on the assembly for millimetre-scale relief.
+    const span = person.visible ? 1.55 : .39;
+    key.target.position.copy(device.fan.position).add(device.root.position);
+    if (person.visible) key.target.position.set(0,.56,.15);
+    key.target.updateMatrixWorld();
+    Object.assign(key.shadow.camera,{left:-span,right:span,top:span,bottom:-span});
+    key.shadow.camera.updateProjectionMatrix();
+    renderer.shadowMap.needsUpdate = true;
+    if (rig && person.visible) queuePose();
     if (roomScan) roomScan.chair.visible = useScan;
     container.dataset.chairType = away ? 'reference' : useScan ? 'scan' : 'model';
     invalidate();
@@ -500,9 +542,11 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     bodyMode = mode;
     container.dataset.bodyMode = mode;
     skeletonView?.setMode(mode);
+    renderer.shadowMap.needsUpdate = true;
     invalidate();
   }
   function updateLid() {
+    if (device.hinge.visible) renderer.shadowMap.needsUpdate = true;
     device.setScreenAngle(lidState === 'closed' ? device.closedAngleDeg : screenAngle);
     invalidate();
   }
@@ -519,6 +563,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     rig = buildRig(gltf.scene);
     previousPose = rig.joints.map(() => new THREE.Quaternion());
     updatePose(true);
+    renderer.shadowMap.needsUpdate = true;
     skeletonView = createSkeletonView(gltf.scene, person);
     skeletonView.setMode(bodyMode);
     invalidate();
@@ -563,9 +608,9 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
     setTemperatures(sample) {
       if (device.setTemperatures(sample)) invalidate();
     },
-    setFanDuty(percent) {
+    setFanDuty(percent,rpm=null) {
       const previous = device.fanDuty;
-      device.setFanDuty(percent);
+      device.setFanDuty(percent,rpm);
       container.dataset.fanDuty = String(device.fanDuty);
       if (!device.fanDuty) lastFanFrame = null;
       if (previous !== device.fanDuty) invalidate();
@@ -575,7 +620,7 @@ export function mountHuman(container, {place = 'home', onStatus = () => {}, onRo
       if(!rig?.standing)person.position.set(nextX,0,nextZ);
       studio.setChairOffset(nextX,nextZ);
       scanAnchor.position.set(nextX,0,nextZ);
-      invalidate();
+      queuePose();
     },
     dispose() {
       disposed = true;

@@ -10,8 +10,8 @@
   <link rel="stylesheet" href="workspace-panel.css?v=pose-overlay1">
   <link rel="stylesheet" href="workspace-ergonomics.css?v=ergonomics1">
   <link rel="stylesheet" href="workspace-vision.css?v=pose-overlay1">
-  <link rel="stylesheet" href="desk-app.css">
-  <link rel="stylesheet" href="desk-history.css?v=v10-1">
+  <link rel="stylesheet" href="desk-app.css?v=rpm-history-1">
+  <link rel="stylesheet" href="desk-history.css?v=rpm-history-1">
   <link rel="stylesheet" href="desk-usb.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","@sparkjsdev/spark":"./vendor/spark/spark.module.js"}}</script>
   <script src="vendor/mqtt.min.js" defer></script>
@@ -95,10 +95,10 @@
           <button type="button" data-view="mirror" aria-pressed="false">거울</button>
         </div>
       </div>
-      <div class="readings" aria-label="현재 센서값과 가상 팬 출력">
+      <div class="readings" aria-label="현재 센서값과 팬 설정">
         <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-cpu"/></svg>CPU</span><b><span id="cpu-temp">—</span><small>°C</small></b></button>
         <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-gpu"/></svg>GPU</span><b><span id="gpu-temp">—</span><small>°C</small></b></button>
-        <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-fan"/></svg>가상 팬</span><b><span id="fan-duty">—</span><small>%</small></b></button>
+        <button type="button" data-open="cooling"><span><svg class="glyph" aria-hidden="true"><use href="#i-fan"/></svg><span id="fan-caption">팬 추정</span></span><b><span id="fan-duty">—</span><small>RPM</small></b></button>
         <button type="button" data-open="angle"><span><svg class="glyph" aria-hidden="true"><use href="#i-lid"/></svg>화면 경사</span><b><span id="angle-current">—</span><small>°</small></b></button>
       </div>
       <div class="scene-caption"><span>드래그로 회전 · 물체를 눌러 제어</span><span id="link-state">장면 준비 중</span></div>
@@ -107,55 +107,47 @@
       <section id="cooling-panel">
         <div class="panel-title"><h2>냉각 제어</h2><span id="sample-state" role="status">연결 대기</span></div>
         <div class="sensor-section live-only">
-          <p id="sample-detail" class="note">MSI 온도 수집기를 실행한 뒤 연결해 주세요.</p>
-          <button id="sensor-connect" type="button" class="primary">이 노트북 온도 연결</button>
-          <details id="connection-info" class="help"><summary>온도 수집기 실행 방법</summary>
-            <p>Windows에서 프로젝트의 <code>desktop/cooler/MSI 온도 제어판.cmd</code>를 실행하세요. 실행 후 열린 DESK TWIN에서 온도를 연결하세요. 로컬 네트워크 접근을 물으면 허용하세요.</p>
+          <div id="rpm-entry">
+            <label for="initial-rpm">표시창 RPM <small>선택</small></label>
+            <input id="initial-rpm" type="number" inputmode="numeric" min="300" max="3500" step="100" autocomplete="off" placeholder="300 – 3500">
+          </div>
+          <p id="sample-detail" class="note">비워 두면 + 버튼을 32회 눌러 3,500 RPM에 맞춘 뒤 자동 조절합니다.</p>
+          <button id="sensor-connect" type="button" class="primary">노트북 온도와 쿨링패드 연결</button>
+          <details class="help"><summary>연결 방법과 RPM 재동기화</summary>
+            <p>쿨링패드를 켜고 기존 방향키 프로그램을 닫으세요. MSI 온도 제어판.cmd로 연 페이지를 Chrome 또는 Edge에서 사용하고, 첫 연결 때 USB-SERIAL CH340 (COM7)을 선택하세요.</p>
+            <p>실물 버튼을 직접 눌렀거나 표시값이 다르면 연결 해제 후 표시창 숫자를 입력하고 다시 연결하세요. 페이지를 닫기 전 연결을 해제하세요.</p>
           </details>
         </div>
         <div class="demo-only demo-controls">
           <div class="row"><label for="demo-heat">시뮬레이션 온도</label><output id="demo-heat-value" for="demo-heat">62°C</output></div>
           <input type="range" id="demo-heat" min="35" max="100" value="62">
-          <div class="demo-presets"><button data-heat="48">대기</button><button data-heat="69">개발</button><button data-heat="88">빌드</button></div>
+          <div class="demo-presets"><button data-heat="48">대기</button><button data-heat="69">개발</button><button data-heat="92">빌드</button></div>
           <p class="note">모의 온도를 조절하면 가상 팬이 반응합니다. 실제 장치로 명령을 보내지 않습니다.</p>
         </div>
-        <details id="desk-usb" class="live-only">
-          <summary><svg class="glyph" aria-hidden="true"><use href="#i-usb"/></svg>실물 쿨링패드 <small id="usb-label">USB 연결 전</small><svg class="glyph" aria-hidden="true"><use href="#i-arrow"/></svg></summary>
-          <div id="usb-body"></div>
-        </details>
         <div class="fan-control">
-          <div class="row"><h3>가상 팬</h3><span id="connection"><span id="connection-label">연결 중</span></span></div>
-          <fieldset class="control-mode">
-            <legend class="sr-only">가상 팬 제어 방식</legend>
-            <label><input type="radio" name="fan-mode" value="auto"><span>온도에 따라 자동</span></label>
-            <label><input type="radio" name="fan-mode" value="manual" checked><span>수동</span></label>
+          <div class="row"><h3>V10 Pro</h3><span id="cpu-rule">CPU 온도 기준</span></div>
+          <fieldset class="control-mode" disabled>
+            <legend class="sr-only">풍속 제어 방식</legend>
+            <label><input type="radio" name="fan-mode" value="auto" checked><span>자동</span></label>
+            <label><input type="radio" name="fan-mode" value="manual"><span>수동</span></label>
           </fieldset>
           <div class="output-reading">
             <div class="rotor"><svg class="glyph" aria-hidden="true"><use href="#i-fan"/></svg></div>
-            <div><small>목표 출력</small><strong><output id="target-value" for="duty-slider">0</output><em>%</em></strong></div>
-            <span id="send-state" role="status">연결 준비 중</span>
+            <div><small id="rpm-label">현재 설정 추정</small><strong><output id="rpm-value">—</output><em>RPM</em></strong></div>
+            <span id="send-state">목표 <b id="target-value">—</b> RPM</span>
           </div>
-          <div id="manual-controls">
-            <label class="sr-only" for="duty-slider">가상 팬 목표 출력</label>
-            <input id="duty-slider" type="range" min="0" max="100" step="1" value="0" disabled>
-            <div class="preset-row">
-              <button data-duty="0" disabled>정지</button><button data-duty="35" disabled>35%</button>
-              <button data-duty="65" disabled>65%</button><button data-duty="100" disabled>최대</button>
-            </div>
+          <div class="preset-row rpm-steps">
+            <button type="button" data-step="-1" disabled>− 100</button>
+            <button type="button" data-step="1" disabled>+ 100</button>
           </div>
-          <p class="note" id="mode-note"></p>
+          <p class="note" id="mode-note" role="status"></p>
+          <p class="note">← ↓ 낮추기 · ↑ → 높이기<br>방향키나 ± 버튼을 누르면 수동으로 전환됩니다.</p>
+          <p class="note live-only">RPM은 전송한 버튼 횟수로 추정합니다. 실제 설정은 쿨링패드 표시창에서 확인하세요.</p>
         </div>
-        <section class="threshold">
-          <div class="row"><h3><label for="threshold-slider">냉각 강화 기준</label></h3><strong><output id="threshold-value" for="threshold-slider">75</output> °C</strong></div>
-          <input id="threshold-slider" type="range" min="40" max="95" step="1" value="75" aria-describedby="threshold-hint">
-          <div class="range-ends"><span>40 °C</span><span>95 °C</span></div>
-          <p id="threshold-hint" class="note"></p>
-        </section>
-        <details class="diagnostics"><summary>가상 팬 연결 정보</summary>
-          <dl><div><dt>장면 반영</dt><dd id="applied-value">—</dd></div><div><dt>왕복 지연</dt><dd id="latency-value">—</dd></div>
-            <div><dt>명령 전송</dt><dd><span id="sent-count">0</span>회</dd></div><div><dt>연결 번호</dt><dd id="room-label"></dd></div></dl>
-          <p id="viewer-state" class="note"></p><p id="fan-status"></p><small id="fan-setting" hidden></small>
-          <button type="button" id="reconnect" class="live-only">다시 연결</button>
+        <details class="threshold help"><summary>자동 풍속 기준 · 6단계</summary>
+          <table class="rpm-curve"><thead><tr><th>CPU 온도</th><th>목표 RPM</th></tr></thead><tbody id="curve-body"></tbody></table>
+          <p>첫 온도에 바로 맞춘 뒤, 다음 단계는 5초간 유지하면 적용합니다. 낮출 때는 경계보다 3°C 낮아져야 하며, 90°C 이상은 즉시 최고 속도를 목표로 합니다.</p>
+          <p>노트북용 시험 설정입니다. <a href="https://www.noctua.at/en/support/faqs/how-do-i-optimise-my-fan-settings" target="_blank" rel="noopener">Noctua 팬 곡선 예시</a>를 참고했습니다.</p>
         </details>
       </section>
     <div id="workspace-panel" hidden>
@@ -308,6 +300,8 @@
             <button id="angle-save" type="button" disabled>현재 각도 저장</button>
             <button id="angle-resume" type="button" hidden>기준각 LED로 복귀</button>
           </div>
+          <label class="angle-bell"><input id="angle-cue" type="checkbox" autocomplete="off"> 복귀 확인음 켜기</label>
+          <p class="note">저장각 ±3°에서 바로 초록불이 켜집니다. 5° 이상 벗어났다가 돌아와 2초간 멈추면 한 번 울립니다.</p>
           <details id="angle-setup" class="angle-mount"><summary>IMU 부착과 연결 방법</summary><p>덮개 뒷면에 기판을 평평하게 고정하세요. X축은 힌지와 나란히, Y축은 화면 위쪽, Z축은 덮개 바깥쪽을 향하게 둡니다. 선은 힌지에서 띄워 두세요.</p><p>화면이 수직이면 0°이고, 위쪽을 뒤로 젖히면 값이 커집니다.</p><p>MSI에서 온도 수집기를 실행한 뒤 연결하세요. 다른 기기에서는 EMQX에 직접 접속할 수 있습니다.</p></details>
           <details class="angle-cloud">
             <summary>EMQX 직접 연결</summary>
@@ -329,6 +323,6 @@
     </div>
   </main>
   <noscript>디지털 트윈을 사용하려면 JavaScript를 켜 주세요.</noscript>
-  <script type="module" src="desk-app.mjs?v=v10-1"></script>
+  <script type="module" src="desk-app.mjs?v=rpm-history-1"></script>
 </body>
 </html>

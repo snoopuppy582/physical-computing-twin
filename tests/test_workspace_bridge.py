@@ -27,6 +27,16 @@ class AngleBridgeTests(unittest.TestCase):
         self.assertFalse(normalized_angle(flight, self.now)[2]['ledGreen'])
         self.assertTrue(normalized_angle(dict(flight, ledOwner='environment'), self.now)[2]['ledGreen'])
 
+    def test_board_led_colors(self):
+        frame = dict(self.sample, ledOwner='environment')
+        for color in ('red', 'blue', 'yellow', 'green', 'unavailable'):
+            data = dict(frame, ledColor=color, green=color == 'green',
+                        angle=None if color == 'yellow' else 10)
+            self.assertEqual(normalized_angle(data, self.now)[2]['ledColor'], color)
+        for bad in ['purple', 'green', []]:
+            self.assertIsNone(normalized_angle(dict(frame, ledColor=bad), self.now))
+
+
     def test_replays_and_retained_readings_do_not_replace_sample(self):
         gateway = AngleGateway()
         gateway.state = 'connected'

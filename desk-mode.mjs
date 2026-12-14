@@ -37,9 +37,10 @@ export function connectDemoAngle({onState, onAngle}) {
   function emit() {
     const at = Date.now();
     const angleDeg = Number(slider.value);
-    const matched = at - atRest >= 2000 && Math.abs(angleDeg - reference) <= 3;
+    const ledGreen = Math.abs(angleDeg - reference) <= 3;
+    const matched = at - atRest >= 2000 && ledGreen;
     onAngle({at, angleDeg, referenceDeg:reference, matched, stable:at - atRest >= 250,
-      ledGreen:matched, ledOwner:'environment', ack, result:ack ? 'saved' : null});
+      ledGreen, ledColor:ledGreen ? 'green' : 'red', ledOwner:'environment', ack, result:ack ? 'saved' : null});
   }
   function move() { atRest = Date.now(); emit(); }
   function returnToReference() { slider.value = reference; move(); }

@@ -1,58 +1,9 @@
 import { DEFAULT_THRESHOLD, RELEASE_MARGIN, liveTemperatures, validThreshold } from './cooler-thermal.mjs';
 
-const PRESS_MS = 150;
+import {UP_CHANNEL, DOWN_CHANNEL, releaseBoth, delay, pulse, withTimeout} from './desk-relay.mjs';
 const HOLD_MS = 5000;
 const MAX_GAP_MS = 3500;
 const FAILED = 'USB 전송 오류 · 접점 상태를 확인할 수 없습니다. 릴레이 USB를 분리해 주세요.';
-
-async function withTimeout(operation) {
-  let timeout;
-  try {
-    await Promise.race([operation, new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('USB timeout')), 1000);
-    })]);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-// LCUS-2 binary frames match desktop/cooler/lcus2_test.py. CH1 = +, CH2 = −.
-async function send(writer, channel, on = false) {
-  const state = Number(on);
-  const frame = Uint8Array.of(0xa0, channel, state, 0xa0 + channel + state);
-  return withTimeout(writer.write(frame));
-}
-
-async function releaseBoth(writer) {
-  try { await send(writer, 1); }
-  finally { await send(writer, 2); }
-}
-
-function delay(ms, signal) {
-  return new Promise(resolve => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(finish, ms);
-    function finish() {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', finish);
-      resolve();
-    }
-    signal.addEventListener('abort', finish, { once: true });
-  });
-}
-
-async function pulse(writer, channel, signal) {
-  if (signal.aborted) return;
-  const down = send(writer, channel, true);
-  try {
-    // Queue OFF even if ON is still pending when the timer expires or the tab hides.
-    const hold = delay(PRESS_MS, signal);
-    await Promise.race([hold, down.then(() => hold)]);
-  } finally {
-    await send(writer, channel);
-  }
-  await down;
-}
 
 // Remember which hot sensor(s) caused the up-step. Losing one must not look
 // like a cooldown. Only a new, sustained reading can trigger another contact.
@@ -93,7 +44,7 @@ function automaticSteps() {
     if (now - pending.since < HOLD_MS || stamp - pending.stamp < HOLD_MS) return null;
     pending = null;
     boostedBy = raised ? [] : hot;
-    return raised ? 2 : 1;
+    return raised ? DOWN_CHANNEL : UP_CHANNEL;
   }
   return { pause, next };
 }
@@ -107,7 +58,7 @@ export function mountDeskUSB(element) {
   let session = null, limit = DEFAULT_THRESHOLD, steps = automaticSteps();
   element.innerHTML = `
     <div class="desk-usb-panel">
-      <p>실물 쿨러용 LCUS-2 포트만 선택하세요. CH1은 +, CH2는 −입니다. 풍속과 RPM은 쿨러에서 확인하세요.</p>
+      <p>실물 쿨러용 LCUS-2 포트만 선택하세요. 왼쪽 −는 CH${DOWN_CHANNEL}, 오른쪽 +는 CH${UP_CHANNEL}입니다. 풍속과 RPM은 쿨러에서 확인하세요.</p>
       <div class="desk-usb-row">
         <button type="button" data-usb="port">USB 포트 선택</button>
         <button type="button" data-usb="enable" disabled>실물 제어 켜기</button>
@@ -201,7 +152,8 @@ export function mountDeskUSB(element) {
         current.enabled = true;
         render('두 채널에 OFF 전송 · 수동 제어 준비');
       } else if (!abort.signal.aborted) {
-        render(`${current.automatic ? '자동' : '수동'} ${channel === 1 ? '+' : '−'} 1회 전송 · 쿨러 표시를 확인하세요.`, channel === 1 ? 1 : -1);
+        const increasing = channel === UP_CHANNEL;
+        render(`${current.automatic ? '자동' : '수동'} ${increasing ? '+' : '−'} 1회 전송 · 쿨러 표시를 확인하세요.`, increasing ? 1 : -1);
         await delay(450, abort.signal);
       }
     } catch {
@@ -235,8 +187,8 @@ export function mountDeskUSB(element) {
   }
   port.addEventListener('click', choose, options);
   enable.addEventListener('click', () => run(0), options);
-  minus.addEventListener('click', () => manual(2), options);
-  plus.addEventListener('click', () => manual(1), options);
+  minus.addEventListener('click', () => manual(DOWN_CHANNEL), options);
+  plus.addEventListener('click', () => manual(UP_CHANNEL), options);
   auto.addEventListener('change', () => {
     if (auto.disabled) return;
     session.automatic = auto.checked;

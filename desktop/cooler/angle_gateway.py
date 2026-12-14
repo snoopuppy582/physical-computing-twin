@@ -24,7 +24,7 @@ RESULTS = ('saved', 'cleared', 'resumed', 'hold-still', 'no-reference', 'storage
 ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
 COMMAND_ID = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
 EMPTY = dict(angleDeg=None, referenceDeg=None, matched=None, stable=None, at=None,
-             ack=None, result=None, ledOwner=None, ledGreen=None)
+             ack=None, result=None, ledOwner=None, ledGreen=None, ledColor=None)
 
 
 def utc_ms():
@@ -76,6 +76,10 @@ def normalized_angle(payload, now):
         return None
     matched, stable = payload.get('matched'), payload.get('stable')
     owner, green = payload.get('ledOwner'), payload.get('green')
+    color = payload.get('ledColor')
+    if color is not None and (color not in ('yellow', 'blue', 'red', 'green', 'unavailable')
+                              or owner != 'environment' or (color == 'green') != green):
+        return None
     ack, result = payload.get('ack'), payload.get('result')
     if (type(matched) is not bool or type(stable) is not bool or type(green) is not bool
             or owner not in ('environment', 'flight', 'none')
@@ -85,7 +89,7 @@ def normalized_angle(payload, now):
         return None
     return device, seq, dict(device=device, seq=seq, angleDeg=angle, referenceDeg=reference, matched=matched,
                              stable=stable, at=stamp, ack=ack, result=result, ledOwner=owner,
-                             ledGreen=(owner == 'environment' and green))
+                             ledGreen=(owner == 'environment' and green), ledColor=color)
 
 
 class AngleGateway:

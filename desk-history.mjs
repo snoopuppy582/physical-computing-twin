@@ -1,3 +1,4 @@
+import {validRPM, MAX} from './desk-rpm.mjs';
 import {SAMPLE_FRESH_MS} from './cooler-thermal.mjs';
 
 const WINDOW_MS = 60_000;
@@ -17,6 +18,7 @@ export function emptyDeskHistory(simulated = null) {
     simulated, samples:[], events:[], cpuMax:null, gpuMax:null, hotMs:0,
     cpu:{count:0, mean:null, at:null}, gpu:{count:0, mean:null, at:null},
     angle:{count:0, mean:null, at:null, sin:0, cos:0, exits:0, returns:0, phase:null, hadReference:false},
+    fan:{points:[],weighted:0,ms:0,maxMs:0,changes:0,seen:false},
     commands:[], manual:0, automatic:0
   };
 }
@@ -46,7 +48,7 @@ function updateInclination(summary, previous, current) {
   const before = continuous ? summary.phase : null;
   // A recovered angle is still waiting for the board's 2 s hold. During the
   // wait "matched = false" alone is not evidence of leaving the saved range.
-  const outside = referenceDeg !== null && Math.abs((angleDeg - referenceDeg + 540) % 360 - 180) > 3;
+  const outside = referenceDeg !== null && Math.abs((angleDeg - referenceDeg + 540) % 360 - 180) >= 5;
   const phase = matched === null ? null : outside ? 'out' : matched ? 'in' : before;
   return {
     count:summary.count + 1, at:angleAt, sin, cos, mean, phase,
@@ -54,6 +56,24 @@ function updateInclination(summary, previous, current) {
     exits:summary.exits + Number(before === 'in' && phase === 'out'),
     returns:summary.returns + Number(before === 'out' && phase === 'in')
   };
+}
+
+// Consume the controller updates separately. At ~510 ms per step, polling
+// the one-second temperature log would skip intermediate settings.
+export function appendDeskFan(history,{now,simulated,rpm,target}) {
+  if (!validTime(now) || typeof simulated !== 'boolean') return history;
+  if (history.simulated !== simulated) history=emptyDeskHistory(simulated);
+  const fan=history.fan, last=fan.points.at(-1);
+  if (last && now<last.now) return history;
+  const point={now,rpm:validRPM(rpm)?rpm:null,target:validRPM(target)?target:null};
+  const near=last && now-last.now<=MAX_GAP_MS;
+  const dt=near && last.rpm!==null && point.rpm!==null ? now-last.now : 0;
+  const changed=near && last.target!==null && point.target!==null && last.target!==point.target;
+  const points=fan.points.filter(s=>now-s.now<=WINDOW_MS && s.now<now);
+  points.push(point);
+  return {...history,fan:{points,seen:fan.seen || point.rpm!==null || point.target!==null,
+    ms:fan.ms+dt,weighted:fan.weighted+(dt?last.rpm*dt:0),
+    maxMs:fan.maxMs+(last?.rpm===MAX?dt:0),changes:fan.changes+Number(!!changed)}};
 }
 
 // A completed serial write proves a button request, not an RPM change.
@@ -75,7 +95,7 @@ function above(sample, key) {
   return sample.threshold !== null && sample[key] !== null && sample[key] >= sample.threshold;
 }
 
-function eventChanges(previous, current) {
+function eventChanges(previous, current, simulated) {
   const changes = [];
   const add = (type, text) => changes.push({at:current.now, type, text});
   const hot = SENSORS.filter(key => above(current, key));
@@ -90,7 +110,8 @@ function eventChanges(previous, current) {
     add('cool', '온도가 기준 아래로 내려감');
   }
   if (previous?.duty != null && current.duty !== null && previous.duty !== current.duty) {
-    add('fan', `가상 팬 ${previous.duty}% → ${current.duty}%`);
+    add('fan', previous.rpm && current.rpm ?
+      `${simulated ? '모의' : '추정'} 팬 ${previous.rpm} → ${current.rpm} RPM` : `팬 ${previous.duty}% → ${current.duty}%`);
   }
   if (current.matched && !previous?.matched) add('match', '화면 각도 일치');
   if (previous?.matched && current.matched === false && current.referenceDeg === previous.referenceDeg) {
@@ -116,14 +137,14 @@ export function appendDeskSample(history, input) {
   const hasMatch = referenceDeg !== null || !('angleDeg' in input);
   const current = {
     now, cpu:cpu.value, gpu:gpu.value, angleDeg, referenceDeg, angleAt:angleDeg === null ? null : angleAt,
-    threshold:bounded(input.threshold, 140), duty:bounded(input.duty, 100),
+    threshold:bounded(input.threshold, 140), duty:bounded(input.duty, 100), rpm:bounded(input.rpm, 3500),
     matched:hasMatch && typeof input.matched === 'boolean' ? input.matched : null
   };
   // Count the previous reading up to this tick only if the same sensor is still fresh.
   // CPU and GPU can both be hot, but each interval counts once.
   const count = previous && current.threshold !== null &&
     SENSORS.some(key => above(previous, key) && current[key] !== null);
-  const changes = eventChanges(previous, current);
+  const changes = eventChanges(previous, current, simulated);
   const peak = (before, value) => value === null ? before : Math.max(before ?? value, value);
   return {
     ...history, cpu:cpu.summary, gpu:gpu.summary,
@@ -145,7 +166,7 @@ function duration(ms) {
 // readings still get a dot, even if they are followed by missing data.
 function series(samples, key, x, y) {
   let path = '', dots = '', previous = null;
-  const stepped = key === 'threshold' || key === 'referenceDeg';
+  const stepped = ['threshold','referenceDeg','rpm','target'].includes(key);
   for (const sample of samples) {
     if (!Number.isFinite(sample[key])) {
       previous = null;
@@ -187,6 +208,13 @@ export function deskTemperatureChart(samples) {
   return chart(samples, ['threshold', ...SENSORS], low, step);
 }
 
+export function deskFanChart(points,now=points.at(-1)?.now) {
+  const recent=points.filter(p=>now-p.now<=WINDOW_MS);
+  if (!recent.some(p=>p.rpm!==null || p.target!==null)) return '';
+  if (recent.at(-1).now<now) recent.push({now,rpm:null,target:null});
+  return chart(recent,['rpm','target'],0,1200);
+}
+
 export function deskAngleChart(samples) {
   const readings = samples.map(s => s.angleDeg).filter(Number.isFinite);
   if (!readings.length) return '';
@@ -221,6 +249,21 @@ export function mountDeskHistory(element) {
       <div><dt>GPU 최고</dt><dd data-peak-gpu></dd><dd>평균 <b data-mean-gpu></b></dd></div>
       <div><dt>기준 이상</dt><dd data-duration></dd><dd>누적 시간</dd></div>
     </dl>
+    <div class="dh-caption dh-divider"><h3>팬 설정 (RPM)</h3><span>최근 1분</span></div>
+    <div class="dh-legend">
+      <span class="dh-rpm"><span data-rpm-label></span> <b data-current-rpm></b></span>
+      <span class="dh-target">목표 <b data-target-rpm></b></span>
+    </div>
+    <div class="dh-chart" data-fan-chart>
+      <svg viewBox="0 0 344 112" role="img" aria-label="최근 1분의 팬 설정과 목표 RPM"></svg>
+      <p>냉각 탭에서 연결하면 팬 설정을 기록합니다.</p>
+    </div>
+    <dl aria-label="세션 팬 통계">
+      <div><dt>평균 설정</dt><dd data-mean-rpm></dd><dd>RPM</dd></div>
+      <div><dt>최대 유지</dt><dd data-max-time></dd><dd>3,500 RPM</dd></div>
+      <div><dt>목표 변경</dt><dd data-target-count></dd><dd>자동 + 수동</dd></div>
+    </dl>
+    <p class="dh-fan-info" data-fan-info></p>
     <div class="dh-caption dh-divider"><h3>화면 경사</h3><span>최근 1분</span></div>
     <div class="dh-legend">
       <span class="dh-angleDeg"><span data-angle-source></span> <b data-angle></b></span>
@@ -246,12 +289,13 @@ export function mountDeskHistory(element) {
       <summary>세션 통계 계산 방법</summary>
       <p>그래프는 최근 1분, 통계는 기록을 시작하거나 지운 뒤부터 집계합니다. 같은 시각의 측정값은 평균에 한 번만 반영합니다.</p>
       <p>CPU와 GPU 중 하나라도 기준 이상이면 시간을 더합니다. 동시에 넘어도 한 번만 셉니다.</p>
-      <p>기준에 맞춘 뒤 3°를 넘게 벗어나면 이탈로 셉니다. 범위 밖에서 다시 ±3° 안으로 돌아와 2초간 유지하면 복귀로 셉니다. 측정이 끊기거나 기준이 바뀐 구간은 이어 세지 않습니다.</p>
+      <p>기준에 맞춘 뒤 5° 이상 벗어나면 이탈로 셉니다. 범위 밖에서 다시 ±3° 안으로 돌아와 2초간 유지하면 복귀로 셉니다. 측정이 끊기거나 기준이 바뀐 구간은 이어 세지 않습니다.</p>
+      <p>평균 설정은 각 설정을 유지한 시간으로 가중합니다. 동기화 중이거나 2.5초 넘게 기록이 끊긴 구간은 제외합니다. 첫 목표와 연결 직후의 값은 변경 횟수에서 뺍니다.</p>
       <p data-usb-note>USB 전송은 버튼 누르기를 요청한 횟수입니다. 실제 풍속은 쿨링패드에서 확인하세요.</p>
     </details>
     <div class="dh-caption dh-divider"><h3>최근 변화</h3><span>최대 6건</span></div>
     <ol></ol>
-    <p class="dh-empty">온도, 가상 팬, 화면 각도가 바뀌면 여기에 표시됩니다.</p>`;
+    <p class="dh-empty">온도, 팬 설정, 화면 각도가 바뀌면 여기에 표시됩니다.</p>`;
   const get = selector => root.querySelector(selector);
   const button = get('[data-reset]'), exportButton = get('[data-export]'), list = get('ol');
   const display = (name, text) => { get(`[data-${name}]`).textContent = text; };
@@ -264,7 +308,7 @@ export function mountDeskHistory(element) {
   function render(previousEvents) {
     const last = history.samples.at(-1);
     const hasData = history.cpuMax !== null || history.gpuMax !== null;
-    button.disabled = !hasData && !history.angle.count && !history.events.length;
+    button.disabled = !history.fan.seen && !hasData && !history.angle.count && !history.events.length;
     display('mode', history.simulated === null ? '' : history.simulated ? '시뮬레이션' : '실시간');
     for (const key of SENSORS) {
       display(key, temperature(last?.[key] ?? null));
@@ -287,6 +331,17 @@ export function mountDeskHistory(element) {
     display('manual', history.manual + '회');
     display('automatic', history.automatic + '회');
     draw(get('[data-temperatures]'), deskTemperatureChart(history.samples));
+    const fan=history.fan, point=fan.points.at(-1);
+    const rpmText=n=>Number.isFinite(n)?Math.round(n).toLocaleString('ko-KR'):'—';
+    display('rpm-label',history.simulated?'모의 설정':'추정 설정');
+    display('current-rpm',rpmText(point?.rpm));
+    display('target-rpm',rpmText(point?.target));
+    display('mean-rpm',fan.ms?rpmText(fan.weighted/fan.ms):'—');
+    display('max-time',fan.ms?duration(fan.maxMs):'—');
+    display('target-count',fan.seen?fan.changes+'회':'—');
+    display('fan-info',history.simulated?'모의 설정은 목표와 바로 일치해 두 선이 겹칩니다.':
+      'USB 명령으로 추정한 설정값입니다. 실제 회전수는 측정하지 않습니다.');
+    draw(get('[data-fan-chart]'),deskFanChart(fan.points,Math.max(last?.now??0,point?.now??0)));
     draw(get('[data-inclination]'), deskAngleChart(history.samples));
     if (history.events === previousEvents) return;
     list.replaceChildren(...history.events.map(event => {
@@ -328,5 +383,7 @@ export function mountDeskHistory(element) {
   render();
   element.replaceChildren(root);
   return {update:input => apply(appendDeskSample(history, input)),
+    // The regular one-second render also refreshes these higher-rate samples.
+    recordFan:input => { history=appendDeskFan(history,input); },
     recordUSB:command => apply(appendDeskCommand(history, command)), reset, dispose};
 }

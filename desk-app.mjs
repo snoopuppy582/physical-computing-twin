@@ -61,8 +61,8 @@ if (simulated) {
 }
 try {
   await Promise.all([
-    import('./workspace-viewer.mjs?v=v10-1'),
-    import('./cooler-control.js?v=v10-1'),
+    import('./workspace-viewer.mjs?v=rpm-history-1'),
+    import('./desk-cooling.mjs?v=rpm-history-1'),
     import('./workspace-panel.mjs?v=v10-1')
   ]);
   window.dispatchEvent(new Event('workspacecontrolready'));

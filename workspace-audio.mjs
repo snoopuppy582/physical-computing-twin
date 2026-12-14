@@ -7,7 +7,7 @@ export class AngleReturn {
   constructor() { this.reset(); }
 
   reset() {
-    this.last = null;
+    this.last = this.awaySince = null;
     this.outside = false;
   }
 
@@ -23,22 +23,24 @@ export class AngleReturn {
     if (last && sample.at <= last.at) return false;
     const sameSession = last && sample.device === last.device && sample.referenceDeg === last.referenceDeg &&
       sample.ack === last.ack && sample.at - last.at <= FRESH_MS;
-    if (!sameSession) this.outside = false;
+    if (!sameSession) this.reset();
     if (sameSession && Number.isSafeInteger(sample.seq) && Number.isSafeInteger(last.seq) && sample.seq <= last.seq) {
-      if (sample.seq < last.seq) this.outside = false;
+      if (sample.seq < last.seq) this.reset();
       return false;
     }
     this.last = sample;
     const distance = Math.abs((sample.angleDeg - sample.referenceDeg + 540) % 360 - 180);
-    if (!sample.matched && !sample.ledGreen) {
-      // While the firmware waits for two steady seconds inside tolerance, keep
-      // the previously observed departure. Connecting already in-band is silent.
-      if (distance > TOLERANCE_DEG) this.outside = true;
-      return false;
+    // An excursion must span distinct readings. Green can precede the
+    // board's confirmed match by two seconds and must not consume the cue.
+    if (distance >= 5 && !sample.matched && !sample.ledGreen) {
+      if (this.awaySince === null || !last || sample.at - last.at > 1200) this.awaySince = sample.at;
+      if (sample.at - this.awaySince >= 200) this.outside = true;
+    } else {
+      this.awaySince = null;
     }
-    const returned = this.outside && sample.stable && sample.matched && sample.ledGreen && distance <= TOLERANCE_DEG;
+    if (!this.outside || !sample.stable || !sample.matched || !sample.ledGreen || distance > TOLERANCE_DEG) return false;
     this.outside = false;
-    return returned;
+    return true;
   }
 }
 
@@ -147,12 +149,12 @@ export function createWorkspaceAudio({onChange = () => {}, createContext = () =>
   function chime() {
     if (!context || context.state !== 'running' || tones.size) return;
     const start = context.currentTime;
-    for (const [frequency, delay, duration] of [[659.25, 0, .09], [880, .105, .135]]) {
+    for (const [frequency, delay, duration] of [[783.99, 0, .22], [1174.66, .115, .4]]) {
       const at = start + delay;
       const oscillator = context.createOscillator();
       const envelope = context.createGain();
       const tone = {oscillator, envelope};
-      oscillator.type = 'square';
+      oscillator.type = 'sine';
       oscillator.frequency.value = frequency;
       envelope.gain.setValueAtTime(0, at);
       envelope.gain.linearRampToValueAtTime(.12, at + .008);

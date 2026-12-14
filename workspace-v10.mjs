@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three/three.module.js';
+import {validRPM} from './desk-rpm.mjs';
 import {validThreshold} from './cooler-thermal.mjs';
 
 // Approximate V10 Pro proportions from the casing photographs. The construction
@@ -16,15 +17,15 @@ function rounded(width, depth, r) {
   return s;
 }
 
-function plate(shape, height, bevel = 0) {
+function plate(shape, height, bevel = 0, curveSegments = 4) {
   const g = new THREE.ExtrudeGeometry(shape, {
-    depth:height, curveSegments:4, bevelEnabled:bevel > 0,
+    depth:height, curveSegments, bevelEnabled:bevel > 0,
     bevelThickness:bevel, bevelSize:bevel, bevelSegments:2
   });
   return g.translate(0, 0, -height/2).rotateX(-Math.PI/2);
 }
 
-// One draw for all fixed coloured parts and one for the turning assembly.
+// Batch each independently visible assembly, including the spinning wheel.
 // The local Three build also runs in Node without a browser import map.
 function batch(parent, name) {
   const positions = [], normals = [], colors = [];
@@ -55,15 +56,128 @@ function batch(parent, name) {
   return {add, finish};
 }
 
+function interior(shell) {
+  // Coordinates in the inclined chassis, front control panel at +Z.
+  const inside = new THREE.Group();
+  inside.name = 'v10-open-chassis';
+  inside.rotation.x = .068;
+  shell.add(inside);
+  const {add,finish} = batch(inside,'v10-duct-and-electronics');
+  const box = (w,h,d) => new THREE.BoxGeometry(w,h,d);
+  const circle = (r,h) => new THREE.CylinderGeometry(r,r,h,48);
+  const alloy = 0xb6bbc1, board = 0x1f684c, solder = 0xc3c6bd;
+  const screw = (x,y,z) => {
+    add(circle(2.35,1.1),alloy,x,y,z);
+    for (const angle of [0,Math.PI/2]) add(box(3,.25,.55),0x42454a,x,y+.57,z,0,angle+.3);
+  };
+  add(plate(rounded(341,236,13),2,1),0xadb2ba,0,-21,-6);
+  // Moulded centrifugal blower duct, with a recessed impeller well.
+  const duct = rounded(180,175,29);
+  const bore = new THREE.Path();
+  bore.absarc(0,0,68,0,TAU,true);
+  duct.holes.push(bore);
+  add(plate(duct,14,1.25,32),0xcaced2,0,-11,0);
+  add(plate(rounded(34,108,9),13,1),0xcaced2,-91,-11,26);
+  add(circle(67.8,1.2),0x101118,0,-18);
+  for(const sign of [-1,1]) {
+    add(box(2,12,216),white,sign*155,-13,-4);
+    add(box(306,12,2),white,0,-13,sign*94);
+    for (const z of [-84,0,83]) {
+      add(circle(3.9,15),white,sign*160,-12,z);
+      add(circle(1.6,1),0x555960,sign*160,-4.4,z);
+    }
+    for (const z of [-74,73]) screw(sign*79,-2.3,z);
+    for (const z of [-80,-60,59,78]) add(box(8,7,1.7),white,sign*150,-15,z);
+  }
+  // Two long green factory PCBs and the additional two-channel USB relay.
+  for (const [z,len] of [[-105,125],[101,140]]) {
+    add(plate(rounded(len,18,1),1.6),board,0,-9,z);
+    for (const sign of [-1,1]) screw(sign*(len/2-6),-7.5,z);
+    for (let i=-3;i<=3;i++) {
+      const x=i*13;
+      add(box(11,.24,.46),0x539278,x,-8.1,z+3);
+      add(box(.55,.24,6),0x539278,x+5.5,-8.1,z);
+      add(circle(.72,.65),solder,x+5.5,-8,z-3);
+    }
+    for (const x of [-34,29]) add(box(10,4,5),0xe4e1da,x,-11,z-Math.sign(z)*10);
+  }
+  const relayBlue = 0x183268;
+  for (const z of [30,49]) add(plate(rounded(26,17,1),11),0x29447a,-131,-13,z);
+  add(plate(rounded(35,49,1),1.5),relayBlue,-132,-6,42);
+  for (const x of [-140,-124]) {
+    add(box(14,9,7),0x254689,x,-12,21);
+    for (const dz of [0,9,22]) {
+      for (const dx of [-5,0,5]) add(circle(1.05,1),solder,x+dx,-5,21+dz);
+      add(box(10,.3,.46),0x99a4bb,x,-5.12,23+dz);
+    }
+    add(box(.5,.25,20),0x99a4bb,x,-5.1,34);
+  }
+  add(box(10,5,6),alloy,-132,-9,68);
+  add(box(11,6,14),0xe8e7e1,-132,-9,78);
+  const cable = (points,r,color) => add(new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3(points.map(v=>new THREE.Vector3(...v))),points.length*5,r,7),color);
+  cable([[-132,-9,84],[-127,-11,94],[-111,-12,101],[-88,-12,103],[-76,-12,112]],2.2,0xe1e0da);
+  for (let i=0;i<4;i++) {
+    const u=i*2.35;
+    cable([[-144+i*7,-10,20],[-140+u,-13,7],[-131+u,-15,-34],
+      [-137+u,-15,-69],[-115+u,-15,-84+u],[-84+u,-14,-90+u],
+      [-55+u,-13,-94+u*.5],[-51+i*4,-10,-102]],1.07,i%2?0x3861af:0x244a99);
+  }
+  for (const [x,z,a] of [[-130,-29,.1],[-125,-75,.7],[-76,-87,.05]]) {
+    add(box(23,1,12),0x1e2027,x,-12,z,0,a);
+  }
+  for (let i=0;i<3;i++) {
+    const x=98+i*2.3;
+    cable([[29+i*2,-10,-98],[66,-11,-93+i*2],[x,-14,-70],
+      [x+8,-14,-13],[x,-14,60],[79,-13,85+i*2],[29+i*2,-10,94]],1.03,0xdddfe0);
+    cable([[-34+i*2,-10,-96],[-29+i*2,-11,-92],[-24+i*2,-12,-88]],1,[0xbd312c,0x24272c,0x355aa9][i]);
+  }
+  finish();
+  return inside;
+}
+
+function diffusers(shell) {
+  const {add,finish} = batch(shell,'v10-coral-diffuser');
+  for (const sign of [-1,1]) {
+    add(plate(rounded(5,211,2),3,.65),0xff754e,sign*171,-12,-3,.068);
+    for (let i=-6;i<=6;i++)
+      add(plate(rounded(3.6,4.5,1),1),0xffdfb3,sign*171,-9.9-i*1.08,i*16,.068);
+  }
+  add(plate(rounded(318,4,2),2,.5),0xff7041,0,-12,-122,.068);
+  const strip = finish();
+  strip.material.dispose();
+  strip.material = new THREE.MeshBasicMaterial({vertexColors:true,toneMapped:false});
+
+  for (const sign of [-1,1]) {
+    const band = new THREE.PlaneGeometry(17,215,8,1).rotateX(-Math.PI/2);
+    const attr = band.attributes.position;
+    const rgba = [];
+    for (let i=0;i<attr.count;i++) rgba.push(1,.145,.045,
+      .46*(1-Math.abs(attr.getX(i))/8.5)**2);
+    band.setAttribute('color',new THREE.Float32BufferAttribute(rgba,4));
+    const m = new THREE.Mesh(band.scale(.001,.001,.001),new THREE.MeshBasicMaterial({
+      vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}));
+    m.position.set(sign*.171,-.008,-.003); m.rotation.x=.068;
+    shell.add(m);
+  }
+}
+
 function housing(fan) {
-  const {add,finish} = batch(fan, 'v10-shell');
+  const base = batch(fan,'v10-shell');
+  base.add(plate(rounded(340,241,15),9,1.7),0x92969d,0,-30,1,.068);
+  base.add(plate(rounded(350,255,14),5,1.1),white,0,-23,1,.068);
+  const sides = rounded(352,237,15);
+  sides.holes.push(rounded(345,231,13));
+  base.add(plate(sides,15,.7).translate(0,0,-9),white,0,-11,0,.068);
+  const shell = base.finish();
+  shell.material.roughness = .43;
+  shell.material.metalness = .04;
+  const inside = interior(shell);
+  diffusers(shell);
+  const {add,finish} = batch(shell, 'v10-cover');
   const box = (w,h,d) => new THREE.BoxGeometry(w,h,d);
   const disk = (r,h) => new THREE.CylinderGeometry(r,r,h,48);
   const slope = .068;
-  // Lower intake and two separated shell halves with a slim light diffuser.
-  add(plate(rounded(340,241,15),9,1.7), 0x919aa6, 0,-30,1,slope);
-  add(plate(rounded(350,255,14),5,1.1), white, 0,-23,1,slope);
-  add(plate(rounded(351,256,15),2), 0x44b9cd, 0,-19.3,1,slope);
   // The fascia has a steeper rake. End the main shell just underneath its
   // rear edge so it cannot cover the small blue display at oblique angles.
   const frame = rounded(352,237,15);
@@ -76,7 +190,7 @@ function housing(fan) {
   }
   frame.holes.push(inlet);
   add(plate(frame,14,1.5).translate(0,0,-9), white, 0,-10,0,slope);
-  add(disk(77,2), black, 0,-18);
+
   // Gasket around the air chamber and inset vents to either side of the fan.
   const gasket = rounded(336,218,12);
   gasket.holes.push(rounded(254,173,14));
@@ -87,9 +201,6 @@ function housing(fan) {
       const z = i*8-5;
       add(box(26,1,3.4), 0x495869, sign*102,1-slope*z,z,slope,.22*sign);
       add(box(1,7,3.5), 0x627182, sign*177.5,-10-slope*z,z,slope);
-    }
-    for (const z of [-88,86]) {
-      add(plate(rounded(55,16,4),4), graphite, sign*127,-38-slope*z,z,slope);
     }
   }
   // Turbine guard with four swept radial braces and a stationary centre badge.
@@ -110,8 +221,23 @@ function housing(fan) {
   add(disk(16,1), 0x40566a, 0,5.7,0,slope);
   add(disk(12,1), 0x18c7c7, 0,6.5,0,slope);
 
-  // Five keycaps: mode, colour, power, minus and plus. The four blue
-  // dashes stay unnumbered because the relay gives us no tachometer.
+  const cover = finish();
+  controls(shell,box,disk);
+  shell.traverse(part => {
+    if (part.isMesh && !part.material.isMeshBasicMaterial) part.castShadow = part.receiveShadow = true;
+  });
+  return {shell,inside,cover};
+}
+
+function controls(shell,box,disk) {
+  const {add,finish} = batch(shell,'v10-controls');
+  for (const sign of [-1,1]) {
+    for (const z of [-88,86]) {
+      const h = z < 0 ? 14 : 4;
+      add(plate(rounded(55,16,4),h),graphite,sign*127,-45+h/2,z);
+    }
+  }
+  // Five keycaps: mode, colour, power, minus and plus.
   const tilt = .38;
   add(plate(rounded(354,29,7),12,1.5), white, 0,-17,118,tilt);
   add(plate(rounded(158,21,4),2,.5), graphite, 0,-9,120,tilt);
@@ -125,7 +251,6 @@ function housing(fan) {
     add(plate(rounded(17,15,3),3,.8), orange, x,-6,121,tilt);
   }
   add(plate(rounded(38,15,2),1), black, 10,-7,121,tilt);
-  for (let i=0; i<4; i++) add(box(6,.6,2.2),0x36dcff,-2+i*8,-6,121,tilt);
   for (const x of [42,64]) add(box(9,.5,1.7),black,x,-3.5,122,tilt);
   add(box(1.7,.5,9),black,64,-3.5,122,tilt);
   for (const dx of [-3,3]) add(box(1.4,.6,8),black,-65+dx,-3.5,122,tilt);
@@ -137,23 +262,63 @@ function housing(fan) {
   const power = new THREE.TorusGeometry(3.7,.75,5,18,TAU-1.1);
   add(power.rotateZ(Math.PI/2+.55).rotateX(-Math.PI/2),black,-21,-3.5,122,tilt);
   add(box(1.5,.5,4),black,-21,-2.6,120,tilt);
-  return finish();
+  finish();
+}
+
+// Mirror the application's estimated setting, never infer RPM from the
+// animation speed. With no synchronised value the display reads four dashes.
+function makeReadout(shell) {
+  const codes = [0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f];
+  const cells = [[0,-5,0],[2.7,-2.5,1],[2.7,2.5,1],[0,5,0],
+    [-2.7,2.5,1],[-2.7,-2.5,1],[0,0,0]];
+  const geometry = new THREE.BoxGeometry(.0047,.00023,.0009);
+  const digits = new THREE.InstancedMesh(geometry,new THREE.MeshBasicMaterial({toneMapped:false}),28);
+  geometry.addEventListener('dispose',()=>digits.dispose());
+  digits.name='v10-setting';
+  digits.position.set(.01,-.0061,.1214);
+  digits.rotation.x=.38;
+  const transform=new THREE.Matrix4();
+  for (let i=0;i<4;i++) cells.forEach(([x,z,v],j)=>{
+    transform.makeRotationY(v*Math.PI/2).setPosition((x+i*8.3-12.45)*.001,0,z*.001);
+    digits.setMatrixAt(i*7+j,transform);
+  });
+  shell.add(digits);
+  const lit=new THREE.Color(0x70e5ff), dim=new THREE.Color(0x152535);
+  let previous;
+  function setRpm(rpm) {
+    const text=validRPM(rpm) ? String(rpm).padStart(4) : '----';
+    if (text===previous) return;
+    previous=text;
+    digits.userData.setting=text;
+    for (let i=0;i<4;i++) {
+      const bits=text[i]==='-' ? 64 : codes[text[i]] ?? 0;
+      for (let j=0;j<7;j++) digits.setColorAt(i*7+j,(bits & (1<<j)) ? lit : dim);
+    }
+    digits.instanceColor.needsUpdate=true;
+  }
+  setRpm(null);
+  return setRpm;
 }
 
 function impeller(rotor) {
   const {add,finish} = batch(rotor, 'v10-impeller');
+  // A dark centrifugal wheel with a broad stepped hub and swept vanes.
   const blade = new THREE.Shape();
-  blade.moveTo(13,-4);
-  blade.bezierCurveTo(29,-14,53,-20,65,-10);
-  blade.quadraticCurveTo(69,3,65,14);
-  blade.bezierCurveTo(50,2,37,11,14,5);
+  blade.moveTo(34,0);
+  blade.quadraticCurveTo(51,-.5,63,-13);
+  blade.lineTo(64,-10.5);
+  blade.quadraticCurveTo(52,2.5,34,2);
   blade.closePath();
-  for (let i=0; i<11; i++) {
-    const vane = plate(blade,1.4);
-    // Pitch each airfoil around its own radius, then distribute about the shaft.
-    add(vane.rotateX(.29),i === 0 ? 0x35b4b0 : 0x526a82,0,-8,0,0,i*TAU/11);
+  for (let i=0; i<37; i++) {
+    add(plate(blade,9,.24),0x2e3039,0,-11,0,0,i*TAU/37);
   }
-  add(new THREE.CylinderGeometry(18,19,12,32),0x687886,0,-9);
+  add(new THREE.CylinderGeometry(65.6,65.6,1.5,80),0x13151c,0,-16);
+  add(new THREE.CylinderGeometry(36,44,12,64),0x202129,0,-10);
+  add(new THREE.CylinderGeometry(35.5,36,1,64),0x34353e,0,-3.5);
+  add(new THREE.CylinderGeometry(34.8,35,1.2,64),0x262831,0,-3);
+  add(new THREE.CylinderGeometry(1,1.4,.6,16),0x535560,0,-2.2);
+  rotor.rotation.order = 'XYZ';
+  rotor.rotation.x = .068;
   return finish();
 }
 
@@ -196,7 +361,17 @@ function reading(value) {
 }
 
 export function createV10({hinge,fan,rotor,lidWidth,lidHeight}) {
-  const parts = [housing(fan), impeller(rotor)];
+  const {shell,inside,cover} = housing(fan);
+  const setRpm = makeReadout(shell);
+  const wheel = impeller(rotor);
+  wheel.receiveShadow = true;
+  wheel.material.roughness = .37;
+  const parts = [shell,wheel];
+  function setOpen(open) {
+    inside.visible = open;
+    cover.visible = !open;
+  }
+  setOpen(false);
   const canvas = globalThis.document?.createElement('canvas');
   const ctx = canvas?.getContext('2d', {alpha:false});
   let texture, previous, disposed = false;
@@ -228,13 +403,16 @@ export function createV10({hinge,fan,rotor,lidWidth,lidHeight}) {
     return true;
   }
   setTemperatures();
-  return {setTemperatures, dispose() {
+  return {setTemperatures, setOpen, setRpm, dispose() {
     if (disposed) return;
     disposed = true;
     for (const part of parts) {
       part.removeFromParent();
-      part.geometry.dispose();
-      part.material.dispose();
+      part.traverse(child => {
+        child.geometry?.dispose();
+        if (child.material?.map !== texture) child.material?.map?.dispose();
+        child.material?.dispose();
+      });
     }
     texture?.dispose();
   }};

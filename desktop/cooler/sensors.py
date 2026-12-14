@@ -16,10 +16,34 @@ def _timestamp_if_fresh(measured):
     return int(stamp * 1000) if -1 <= time.time() - stamp <= 10 else None
 
 
+def _open_status(path):
+    # The MSI logger replaces status.json atomically. A normal Windows open
+    # denies replacement and can stop the logger during concurrent polling.
+    if os.name != 'nt':
+        return path.open(encoding='utf-8-sig')
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    create = ctypes.WinDLL('kernel32', use_last_error=True).CreateFileW
+    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    create.restype = wintypes.HANDLE
+    # GENERIC_READ, FILE_SHARE_READ | WRITE | DELETE, OPEN_EXISTING
+    handle = create(str(path), 0x80000000, 7, None, 3, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except OSError:
+        ctypes.windll.kernel32.CloseHandle(wintypes.HANDLE(handle))
+        raise
+    return os.fdopen(fd, encoding='utf-8-sig')
+
+
 def _cpu_temperature():
     try:
         logs = Path(os.environ['ProgramData']) / 'LaptopDiagnosticsCPU' / 'logs'
-        with (logs / 'status.json').open(encoding='utf-8-sig') as status_file:
+        with _open_status(logs / 'status.json') as status_file:
             active_csv = json.load(status_file)['activeCsv']
         with Path(active_csv).open('rb') as data:
             header = data.readline()

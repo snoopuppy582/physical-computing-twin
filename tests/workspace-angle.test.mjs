@@ -1,7 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {connectAngle, normalizeAngle, readAnglePacket} from '../workspace-angle.mjs';
+import {angleLedLabel, connectAngle, connectLocalAngle, normalizeAngle, readAnglePacket} from '../workspace-angle.mjs';
+
+test('estimate only for older local bridges without a color field', async () => {
+  for (const extra of [{}, {ledColor:'blue'}, {ledColor:'unavailable'}]) {
+    let client;
+    const reading = await new Promise(resolve => {
+      client = connectLocalAngle({
+        fetcher: async () => ({ok:true, json:async () => ({
+          state:'connected', at:Date.now(), angleDeg:5, referenceDeg:null, stable:true,
+          matched:false, ledOwner:'environment', ledGreen:false, ...extra
+        })}),
+        onAngle:resolve
+      });
+    });
+    client.close();
+    assert.equal(angleLedLabel(reading).includes('추정'), !extra.ledColor);
+    assert.equal(reading.ledColor, extra.ledColor ?? 'blue');
+  }
+});
+
+test('live and local readings preserve all four board colors, including missing IMU', () => {
+  const now = Date.now();
+  const show = (ledColor, fields = {}) => {
+    const data = readAnglePacket({...packet(now), ledOwner:'environment', ledColor, ...fields}, now);
+    assert.ok(data);
+    return angleLedLabel(normalizeAngle(data, now));
+  };
+  assert.match(show('blue'), /파랑/);
+  assert.match(show('yellow', {angle:null}), /노랑/);
+  assert.match(show('red', {reference:15}), /빨강 · 기준 이탈/);
+  assert.match(show('red', {reference:0}), /복귀 확인 중/);
+  assert.match(show('green', {reference:0, matched:true, green:true}), /초록/);
+  assert.match(show('unavailable'), /미확인/);
+  assert.equal(readAnglePacket({...packet(now), ledOwner:'environment', ledColor:'green'}, now), null);
+});
 
 function packet(t) {
   return {v: 1, kind: 'angle', device: 'board', seq: 0, t, angle: 0, reference: null,

@@ -5,7 +5,7 @@ import {AngleReturn, createWorkspaceAudio} from '../workspace-audio.mjs';
 const outside = {angleDeg:12, referenceDeg:0, matched:false, stable:true,
   ledOwner:'environment', ledGreen:false, device:'boot1', ack:null};
 const green = {...outside, angleDeg:1, matched:true, ledGreen:true};
-const holding = {...outside, angleDeg:2};
+const holding = {...outside, angleDeg:2, ledGreen:true};
 
 function observe(gate, values, at, now=at) {
   return gate.observe({...values, at}, now);
@@ -13,12 +13,13 @@ function observe(gate, values, at, now=at) {
 
 test('only rings on a measured return followed by the real green LED, once', () => {
   const gate = new AngleReturn();
-  const incoming = [green, green, holding, green, outside, holding, holding, green, green, outside, green];
+  const incoming = [green, green, holding, green, outside, outside, holding, green, green, outside, green];
   assert.deepEqual(incoming.map((p,i) => observe(gate,p,200*i)),
-    [false,false,false,false,false,false,false,true,false,false,true]);
+    [false,false,false,false,false,false,false,true,false,false,false]);
   // An actual 2° difference crossing the ±180° seam is inside tolerance.
   assert.equal(observe(gate,{...outside,referenceDeg:-179,angleDeg:166},2400),false);
-  assert.equal(observe(gate,{...green,referenceDeg:-179,angleDeg:179},2600),true);
+  assert.equal(observe(gate,{...outside,referenceDeg:-179,angleDeg:166},2600),false);
+  assert.equal(observe(gate,{...green,referenceDeg:-179,angleDeg:179},4800),true);
 });
 
 test('reconnect, command, missing reference, other LED owner or changed boot cannot replay a match', () => {
@@ -97,8 +98,10 @@ test('opt-in ambience loops, mute stops immediately and unmute reuses decoded da
   assert.equal(log.loops[0].loop,true);
   assert.equal(log.loops[0].playing,true);
   engine.updateAngle({...outside,at:100},100);
-  engine.updateAngle({...green,at:300},300);
-  assert.deepEqual(log.tones.map(n => n.type),['square','square']);
+  engine.updateAngle({...outside,at:300},300);
+  engine.updateAngle({...holding,at:500},500);
+  engine.updateAngle({...green,at:2500},2500);
+  assert.deepEqual(log.tones.map(n => n.type),['sine','sine']);
   assert.ok(log.tones[1].frequency.value > log.tones[0].frequency.value);
   const muting = engine.setMuted(true);
   assert.equal(log.loops[0].playing,false);
@@ -149,4 +152,12 @@ test('failed fetch and blocked audio can be disabled and show actionable errors'
   assert.match(rejected.engine.state.error,/확인음/);
   assert.equal(rejected.log.requests,0);
   rejected.engine.dispose();
+});
+
+test('no cue from boundary noise, a single outlier, a transit, or saving the reference', () => {
+  const gate = new AngleReturn();
+  for(const [i,reading] of [green, {...outside,angleDeg:4}, {...outside,angleDeg:4},green,outside,holding,green,
+    outside,outside,holding,{...green,ack:'new'}, {...green,ack:'new'}].entries()) {
+    assert.equal(observe(gate,reading,200*i),false);
+  }
 });

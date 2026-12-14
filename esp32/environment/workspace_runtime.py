@@ -14,6 +14,9 @@ from umqtt.simple import MQTTClient, MQTTException
 import workspace_flight as flight
 from workspace_angle import ScreenAngle
 
+RGB = {"yellow": (32, 24, 0), "blue": (0, 0, 32),
+       "red": (32, 0, 0), "green": (0, 32, 0)}
+
 
 def close_bus(bus):
     if bus is not None and hasattr(bus, "deinit"):
@@ -98,17 +101,20 @@ class SharedLED:
             self.angle.command(self.pending, unix_ms())
 
     def update(self):
-        if self.led is None or self.angle.owner != "environment":
-            return False
-        target = (0, 32, 0) if self.angle.matched else (0, 0, 0)
-        if self.output != target:
+        color = self.angle.led_color()
+        if color is None:
+            return None
+        if self.led is None:
+            return "unavailable"
+        if self.output != color:
             try:
-                self.led.pixel[0] = target
+                self.led.pixel[0] = RGB[color]
                 self.led.pixel.write()
-                self.output = target
+                self.output = color
             except (OSError, ValueError):
                 self.output = None
-        return self.output == (0, 32, 0)
+                return "unavailable"
+        return self.output
 
 
 def run():
@@ -127,6 +133,7 @@ def run():
     screen = ScreenAngle(store.read(), store.write)
     led = flight.setup_led(cfg, flight_base + b"/led")
     controls = SharedLED(screen, led, env_base + b"/reference/set")
+    controls.update()
     epoch = 946684800 if time.gmtime(0)[0] == 2000 else 0
     def unix_ms():
         return time.time_ns() // 1000000 + epoch * 1000
@@ -160,6 +167,7 @@ def run():
                 close_bus(bus)
                 bus = None
                 screen.reset_sample()
+                controls.update()
         if not wlan.isconnected() and time.ticks_diff(now, next_wifi) >= 0:
             next_wifi = time.ticks_add(now, 20000)
             try:
@@ -204,14 +212,14 @@ def run():
                         close_bus(bus)
                         bus = None
                         screen.reset_sample()
-                green = controls.update()
+                color = controls.update()
                 if client is not None:
                     stamp = unix_ms()
                     if q is not None:
                         pose = dict(v=2, source="sensor", device=device, seq=seq, t=stamp,
                                     qx=q[0], qy=q[1], qz=q[2], qw=q[3])
                         client.publish(pose_topic, json.dumps(pose).encode())
-                    packet = screen.payload(device, seq, stamp, green)
+                    packet = screen.payload(device, seq, stamp, color)
                     client.publish(angle_topic, json.dumps(packet).encode())
                     seq += 1
         except Exception as error:

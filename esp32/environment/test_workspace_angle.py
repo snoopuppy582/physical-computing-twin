@@ -15,6 +15,34 @@ def packet(action, request="test", utc=50000):
 
 
 class WorkspaceAngleTest(unittest.TestCase):
+    def test_status_led_priority_and_recovery(self):
+        sensor = ScreenAngle(None, lambda _: None)
+        self.assertEqual(sensor.led_color(), "yellow")
+        for tick in range(0, 1001, 200):
+            sensor.observe(acceleration(5), tick)
+        self.assertEqual(sensor.led_color(), "blue")
+        sensor.command(packet("save"), 50000)
+        for tick in range(1200, 3200, 200):
+            sensor.observe(acceleration(5), tick)
+            self.assertEqual(sensor.led_color(), "green")
+            self.assertFalse(sensor.matched)
+        sensor.observe(acceleration(5), 3200)
+        self.assertEqual(sensor.led_color(), "green")
+        self.assertTrue(sensor.payload("test", 1, 50000, "green")["green"])
+        sensor.observe(acceleration(9), 3400)
+        self.assertEqual(sensor.led_color(), "red")
+        sensor.reset_sample()
+        self.assertEqual(sensor.led_color(), "yellow")
+        sensor.observe(acceleration(5), 3600)
+        self.assertEqual(sensor.led_color(), "green")
+        self.assertFalse(sensor.matched)
+        sensor.command(packet("clear", "clear"), 50000)
+        self.assertEqual(sensor.led_color(), "blue")
+        sensor.owner = "flight"
+        self.assertIsNone(sensor.led_color())
+        sensor.command(packet("resume", "again"), 50000)
+        self.assertEqual(sensor.led_color(), "blue")
+
     def test_signed_tilt_works_without_boot_zero(self):
         for degrees in [-75, 0, 17, 80]:
             sensor = ScreenAngle(None, lambda _: None)

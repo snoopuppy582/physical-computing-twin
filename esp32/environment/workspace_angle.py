@@ -20,13 +20,22 @@ class ScreenAngle:
         self.save_reference = save_reference
         self.angle = None
         self.last = self.anchor = self.anchor_at = self.match_at = None
-        self.stable = self.matched = False
-        self.owner = "none" if reference is None else "environment"
+        self.near = self.stable = self.matched = False
+        self.owner = "environment"
         self.ack = self.result = None
 
     def reset_sample(self):
         self.angle = self.anchor = self.anchor_at = self.match_at = self.last = None
-        self.stable = self.matched = False
+        self.near = self.stable = self.matched = False
+
+    def led_color(self):
+        if self.owner != "environment":
+            return None
+        if self.angle is None:
+            return "yellow"
+        if self.reference is None:
+            return "blue"
+        return "green" if self.near else "red"
 
     def observe(self, acceleration, now):
         x, y, z = acceleration
@@ -42,10 +51,12 @@ class ScreenAngle:
         self.angle = raw if self.angle is None else angle_gap(self.angle + .65 * angle_gap(raw, self.angle), 0)
         if self.anchor is None or abs(angle_gap(raw, self.anchor)) > 1.5:
             self.anchor, self.anchor_at = raw, now
+            self.match_at = None
         self.stable = diff_ms(now, self.anchor_at) >= STILL_MS
-        in_range = (self.reference is not None and
-                    abs(angle_gap(raw, self.reference)) <= TOLERANCE and
-                    abs(angle_gap(self.angle, self.reference)) <= TOLERANCE)
+        # Raw inclination guides the hand immediately. Confirmation also
+        # requires a steady anchor and a settled filtered measurement.
+        self.near = self.reference is not None and abs(angle_gap(raw, self.reference)) <= TOLERANCE
+        in_range = self.near and abs(angle_gap(self.angle, self.reference)) <= TOLERANCE
         if not in_range:
             self.match_at = None
         elif self.match_at is None:
@@ -72,8 +83,8 @@ class ScreenAngle:
             self.result = "hold-still"
             return
         if action == "resume":
-            self.owner = "environment" if self.reference is not None else self.owner
-            self.result = "resumed" if self.reference is not None else "no-reference"
+            self.owner = "environment"
+            self.result = "resumed"
             return
         value = round(self.angle, 1) if action == "save" else None
         try:
@@ -83,13 +94,15 @@ class ScreenAngle:
             self.result = "storage-error"
             return
         self.reference = value
+        self.near = value is not None
         self.match_at = None
         self.matched = False
         self.owner = "environment"
         self.result = "saved" if action == "save" else "cleared"
 
-    def payload(self, device, seq, utc_ms, green):
+    def payload(self, device, seq, utc_ms, color):
         return dict(v=1, kind="angle", device=device, seq=seq, t=utc_ms,
                     angle=None if self.angle is None else round(self.angle, 1),
                     reference=self.reference, stable=self.stable, matched=self.matched,
-                    ledOwner=self.owner, green=green, ack=self.ack, result=self.result)
+                    ledOwner=self.owner, ledColor=color, green=(color == "green"),
+                    ack=self.ack, result=self.result)
