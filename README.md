@@ -8,8 +8,9 @@
 
 *시뮬레이션에서 ‘빌드’를 선택한 화면입니다. 이미지를 누르면 직접 온도와 화면 각도를 바꿔 볼 수 있습니다.*
 
-<!-- DEMO_VIDEO -->
-**시연 영상** · 실물 조작과 3D 화면을 함께 촬영한 뒤 링크를 추가합니다.
+**[시연 영상 보기 · 1분 44초](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4)**
+
+[00:04 센서 부착](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=4)　·　[00:30 냉각 조절](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=30)　·　[00:56 덮개와 3D 화면](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=56)　·　[01:40 작업 기록](https://snoopuppy582.github.io/physical-computing-twin/media/desk-twin-demo.mp4#t=100)
 
 ## 1. 무엇을 만들었나
 
@@ -107,6 +108,7 @@ CPU 온도에 맞춰 풍속을 조절하고, 덮개가 저장해 둔 각도로 �
 
 - **화면 각도**　실제 센서를 연결했을 때 웹의 측정값과 3D 덮개 각도가 모두 17.6°였습니다. 저장한 기준은 17.5°였고 보드가 보낸 LED 상태는 초록색이었습니다.
 - **쿨링패드**　Python으로 USB 릴레이에 올림 32회를 보내 약 16.7초 뒤 표시창에서 3,500을 확인했습니다. 이어 CPU 49°C에서 내림 21회를 보내 1,400을 확인했습니다.
+- **시연 영상**　덮개를 움직이면 화면의 기울기와 3D 노트북이 함께 바뀝니다. 마지막 기록 화면에는 각도 이탈과 복귀가 각각 2회, USB 명령 전송이 수동 19회와 자동 6회로 남았습니다.
 - **기록 재생**　두 시간 동안 측정한 CPU 온도 3,570개를 썼습니다. 즉시 바꿀 때보다 목표 변경은 **350회에서 23회**로 줄었지만, 최대 설정 유지 시간은 **3분 7초에서 4분 41초**로 늘었습니다. [제작 사진과 비교 방법](BUILD.md)
 
 ### 공간과 모델 출처
